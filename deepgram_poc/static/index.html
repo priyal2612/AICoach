@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Coach x Deepgram Voice Agent (POC)</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1d2330; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; grid-template-columns: 320px 1fr; }
+  h1 { grid-column: 1 / -1; font-size: 20px; margin: 0; }
+  h1 small { font-weight: 400; color: #667; }
+  section { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 16px; }
+  label { display: block; font-size: 12px; color: #556; margin-top: 10px; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid #cfd4da; border-radius: 6px; font: inherit; }
+  textarea { height: 70px; }
+  button { margin-top: 14px; padding: 9px 14px; border: 0; border-radius: 6px; font: inherit; cursor: pointer; }
+  #start { background: #2457d6; color: #fff; } #end { background: #e8eaee; } button:disabled { opacity: .5; cursor: default; }
+  #status { font-weight: 600; } #balance { font-size: 12px; color: #667; margin-top: 10px; }
+  #log { height: 380px; overflow-y: auto; }
+  .msg { margin: 6px 0; padding: 7px 10px; border-radius: 8px; max-width: 85%; }
+  .assistant { background: #eef3ff; } .user { background: #eaf7ee; margin-left: auto; } .filler { opacity: .6; font-style: italic; }
+  .sys { color: #a33; font-size: 13px; }
+  pre { background: #f1f3f5; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; max-height: 360px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; } td { padding: 3px 6px; border-bottom: 1px solid #eee; } td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Coach live interview over Deepgram Voice Agent <small>Nova-3 listen, Gemini think, Aura-2 speak</small></h1>
+  <section>
+    <label>Candidate (username from seed_demo)</label><input id="user" value="asha">
+    <label>Role</label><input id="role" value="Backend Engineer (Python, Django)">
+    <label>Seniority</label>
+    <select id="seniority"><option>junior</option><option selected>mid</option><option>senior</option></select>
+    <label>Interview type</label>
+    <select id="interview_type"><option>mixed</option><option>technical</option><option>behavioral</option><option>hr</option></select>
+    <label>Questions</label><input id="questions" type="number" min="1" max="10" value="3">
+    <label>Candidate answers in (Nova-3 listen)</label>
+    <select id="stt_language"><option value="multi" selected>Hindi + English, mixed (multi)</option>
+      <option value="en-IN">English (India)</option><option value="en">English</option>
+      <option value="hi">Hindi only</option></select>
+    <label>Think (LLM)</label>
+    <select id="think"><option value="managed">Gemini managed by Deepgram (Standard tier)</option>
+      <option value="byo">Gemini with our GEMINI_API_KEY (BYO LLM tier)</option></select>
+    <label>Voice (Aura-2)</label>
+    <select id="voice"><option>aura-2-thalia-en</option><option>aura-2-asteria-en</option><option>aura-2-luna-en</option>
+      <option>aura-2-helena-en</option><option>aura-2-orion-en</option><option>aura-2-zeus-en</option></select>
+    <label>Job description (optional)</label><textarea id="jd_text"></textarea>
+    <button id="start">Start interview</button> <button id="end" disabled>End</button>
+    <div id="balance"></div>
+  </section>
+  <section>
+    <div>Status: <span id="status">idle</span></div>
+    <div id="log"></div>
+  </section>
+  <section class="wide" id="results" hidden>
+    <h3>Usage and cost</h3><table id="costs"></table>
+    <h3>Scorecard</h3><div id="score"></div>
+    <details><summary>Raw usage JSON</summary><pre id="raw"></pre></details>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const IN_RATE = 16000, OUT_RATE = 24000;
+let ws, micCtx, micStream, playCtx, playAt = 0;
+const playing = new Set();
+
+const WORKLET = `class Mic extends AudioWorkletProcessor {
+  constructor() { super(); this.ratio = sampleRate / ${IN_RATE}; this.t = 0; this.sum = 0; this.cnt = 0;
+    this.buf = new Int16Array(1600); this.n = 0; }
+  process(inputs) {
+    const x = inputs[0][0]; if (!x) return true;
+    for (let i = 0; i < x.length; i++) {
+      this.sum += x[i]; this.cnt++; this.t += 1;
+      if (this.t >= this.ratio) {
+        this.t -= this.ratio; const v = Math.max(-1, Math.min(1, this.sum / this.cnt)); this.sum = 0; this.cnt = 0;
+        this.buf[this.n++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+        if (this.n === this.buf.length) { const out = this.buf.slice(); this.port.postMessage(out.buffer, [out.buffer]); this.n = 0; }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('mic', Mic);`;
+
+function line(cls, text) {
+  const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+function status(s) { $('status').textContent = s; }
+
+function enqueue(buf) {
+  if (buf.byteLength % 2) buf = buf.slice(0, buf.byteLength - 1);
+  const pcm = new Int16Array(buf), f = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
+  const b = playCtx.createBuffer(1, f.length, OUT_RATE); b.copyToChannel(f, 0);
+  const s = playCtx.createBufferSource(); s.buffer = b; s.connect(playCtx.destination);
+  playAt = Math.max(playAt, playCtx.currentTime + 0.03); s.start(playAt); playAt += b.duration;
+  playing.add(s); s.onended = () => playing.delete(s);
+}
+function stopPlayback() { for (const s of playing) { try { s.stop(); } catch (e) {} } playing.clear(); playAt = 0; }
+
+async function startMic() {
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  micCtx = new AudioContext();
+  await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+  const node = new AudioWorkletNode(micCtx, 'mic');
+  node.port.onmessage = (e) => { if (ws && ws.readyState === 1) ws.send(e.data); };
+  micCtx.createMediaStreamSource(micStream).connect(node);
+}
+function stopMic() {
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  if (micCtx) micCtx.close(); micStream = micCtx = null;
+}
+
+function money(u, i) { return `$${(+u || 0).toFixed(4)}` + (i !== undefined ? ` / ₹${(+i || 0).toFixed(2)}` : ''); }
+function showUsage(u) {
+  $('results').hidden = false; $('raw').textContent = JSON.stringify(u, null, 2);
+  const c = u.credits, t = u.llm_tokens_est, rows = [
+    ['Call length', `${u.duration_s} s (${u.minutes} min)`],
+    ['Models', `${u.models.stt} · ${u.models.think} · ${u.models.tts}`],
+    ['Answered', `${u.conversation.answered} / ${u.conversation.questions}`],
+    ['Reply latency p50 / max', `${u.latency_ms.p50 ?? '-'} / ${u.latency_ms.max ?? '-'} ms`],
+    [`Voice Agent (${u.voice_agent.tier}, $${u.voice_agent.usd_per_min}/min)`, money(u.voice_agent.cost_usd, u.voice_agent.cost_inr)],
+    [`LLM tokens in agent (est., ${t.calls} calls)`, `${t.input} in / ${t.output} out` + (t.byo_cost_usd ? ` · ${money(t.byo_cost_usd)}` : ' (in per-min price)')],
+    [`Coach scorecard (${u.coach_scorecard.ai_calls} calls, ${u.coach_scorecard.tokens_in}/${u.coach_scorecard.tokens_out} tokens)`, money(u.coach_scorecard.cost_usd, u.coach_scorecard.cost_inr)],
+    ['À la carte equivalent: Nova-3 stream + Aura-2', money(u.a_la_carte_equivalent_usd.nova3_stream) + ' + ' + money(u.a_la_carte_equivalent_usd.aura2)],
+    ['Deepgram credits before → after', `${c.balance_before_usd ?? 'n/a'} → ${c.balance_after_usd ?? 'n/a'} (used ${c.used_usd ?? 'n/a'})`],
+    ['<b>Total (est.)</b>', `<b>${money(u.total_cost_usd, u.total_cost_inr)}</b>`],
+  ];
+  $('costs').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+}
+function showDebrief(iv) {
+  const sc = iv.scorecard || iv.scorecard_json || {};
+  $('results').hidden = false;
+  $('score').textContent = sc.summary ? `Overall ${sc.overall ?? ''}: ${sc.summary}` : 'No scorecard (nothing answered).';
+}
+
+$('start').onclick = async () => {
+  $('log').innerHTML = ''; $('results').hidden = true; $('start').disabled = true;
+  playCtx = new AudioContext({ sampleRate: OUT_RATE }); playAt = 0;
+  try { await startMic(); } catch (e) { line('sys', 'Microphone: ' + e.message); $('start').disabled = false; return; }
+  ws = new WebSocket(`ws://${location.host}/ws`); ws.binaryType = 'arraybuffer';
+  ws.onopen = () => {
+    status('starting');
+    const body = {}; for (const k of ['user', 'role', 'seniority', 'interview_type', 'questions', 'think', 'voice', 'stt_language', 'jd_text']) body[k] = $(k).value;
+    ws.send(JSON.stringify(body));
+  };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') { enqueue(e.data); return; }
+    const m = JSON.parse(e.data);
+    if (m.type === 'status') { status(m.state); if (m.state === 'live') $('end').disabled = false; if (m.state === 'scoring') stopMic(); }
+    else if (m.type === 'text') line(m.behavior && m.behavior !== 'default' ? m.role + ' filler' : m.role, m.content);
+    else if (m.type === 'user_speaking') stopPlayback();
+    else if (m.type === 'error') line('sys', m.message);
+    else if (m.type === 'debrief') showDebrief(m.interview);
+    else if (m.type === 'usage') { showUsage(m.usage); status('done (waiting for Deepgram billed figure)'); }
+    else if (m.type === 'billed') { line('sys', `Deepgram billed: $${m.billed.usd} for ${m.billed.duration ?? '?'} (request ${m.billed.request_id}); balance now ${m.billed.balance_now_usd}`); status('done'); }
+    else if (m.type === 'closed') { stopMic(); $('end').disabled = true; $('start').disabled = false; loadBalance(); }
+  };
+  ws.onclose = () => { stopMic(); $('end').disabled = true; $('start').disabled = false; };
+};
+$('end').onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'end' })); $('end').disabled = true; status('ending'); };
+
+async function loadBalance() {
+  try { const b = await (await fetch('/balance')).json();
+    $('balance').textContent = `Deepgram credits: ${b.balance_usd ?? 'n/a (key cannot read balance)'} USD · project ${b.project_id ?? 'n/a'}`;
+  } catch (e) {}
+}
+loadBalance();
+</script>
+</body>
+</html>

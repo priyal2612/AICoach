@@ -1,0 +1,101 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "ready",
+        "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "overall": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Overall"
+    },
+    "dimensions": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "default": {},
+      "title": "Dimensions",
+      "type": "object"
+    },
+    "strengths": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Strengths",
+      "type": "array"
+    },
+    "improvements": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Improvements",
+      "type": "array"
+    },
+    "practice_topics": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Practice Topics",
+      "type": "array"
+    },
+    "summary": {
+      "default": "",
+      "title": "Summary",
+      "type": "string"
+    },
+    "per_question": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Per Question",
+      "type": "array"
+    },
+    "rubric_version": {
+      "default": "",
+      "title": "Rubric Version",
+      "type": "string"
+    },
+    "proctoring": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Proctoring"
+    }
+  },
+  "required": [
+    "session_id",
+    "status"
+  ],
+  "title": "ReportView",
+  "type": "object"
+}

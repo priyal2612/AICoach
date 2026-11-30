@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "ProctoringEventIn": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "tab_hidden",
+            "window_blur",
+            "fullscreen_exit",
+            "paste",
+            "copy",
+            "camera_off",
+            "mic_muted",
+            "no_face_visible",
+            "multiple_faces"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "duration_ms": {
+          "default": 0,
+          "maximum": 3600000,
+          "minimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ],
+      "title": "ProctoringEventIn",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "events": {
+      "items": {
+        "$ref": "#/$defs/ProctoringEventIn"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Events",
+      "type": "array"
+    }
+  },
+  "required": [
+    "events"
+  ],
+  "title": "ProctoringBatchIn",
+  "type": "object"
+}

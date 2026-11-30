@@ -1,0 +1,11 @@
+{
+  "version": "conversational-v1",
+  "dimensions": {
+    "technical_depth": "Accurate, specific technical content at the level the role and seniority need.",
+    "problem_solving": "Breaks problems down, weighs trade-offs, explains the reasoning, not just the answer.",
+    "communication": "Clear, structured, concise answers; checks understanding; easy to follow when spoken.",
+    "evidence": "Uses concrete examples from real work with their own actions and measurable results.",
+    "role_fit": "Answers show the skills and judgement the job description and role call for."
+  },
+  "weights": {"technical_depth": 0.3, "problem_solving": 0.2, "communication": 0.2, "evidence": 0.15, "role_fit": 0.15}
+}

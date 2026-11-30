@@ -1,0 +1,18 @@
+{
+  "name": "sarvam-voice-agent-poc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --format=esm --outfile=public/app.bundle.js",
+    "start": "npm run build && node server.mjs",
+    "simulate": "esbuild scripts/simulate_candidate.mjs --bundle --platform=node --format=esm --external:react-native --outfile=data/simulate.bundle.mjs --banner:js=\"import {createRequire} from 'module';const require=createRequire(import.meta.url);\" && node data/simulate.bundle.mjs"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "^7.22.0",
+    "sarvam-conv-ai-sdk": "0.0.42"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "ws": "^8.23.0"
+  }
+}

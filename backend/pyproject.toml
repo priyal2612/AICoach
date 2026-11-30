@@ -1,0 +1,111 @@
+[project]
+name = "knxt-ai-coach"
+version = "0.2.0"
+description = "AI Career Coach for KonnectNXT. Built on the knxt-platform stack so it moves in as an app (docs/PLATFORM_ALIGNMENT.md)."
+requires-python = ">=3.13,<3.14"
+# Same pins as knxt-platform/backend/pyproject.toml, so the coach adds no new dependency when it moves in.
+dependencies = [
+    # framework
+    "django>=5.2,<5.3",
+    "djangorestframework>=3.18,<3.19",
+    "drf-spectacular>=0.30,<0.31",
+    "dj-database-url>=2.3",
+    # async work
+    "celery[redis]>=5.6,<5.7",
+    "redis>=5.2",
+    # data
+    "pydantic>=2.10,<3",
+    # AI: one LLM client (OpenAI default; Gemini, Claude on demand), as knxt.ai
+    "litellm>=1.70",
+    # speech (Sarvam, as knxt.ai.providers.sarvam)
+    "requests>=2.31",
+    # documents
+    "pypdf>=5.1",
+    "python-docx>=1.1",
+    "langgraph>=0.4",
+    "google-cloud-storage>=2.18",
+]
+
+[project.optional-dependencies]
+mysql = ["mysqlclient>=2.2"]
+# The Streamlit demo front end (the main UI is web/, Node); KonnectNXT's own frontend (Next.js) replaces it.
+ui = ["streamlit>=1.40"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-django>=4.9",
+    "pytest-socket>=0.7",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "django-stubs[compatible-mypy]>=5.2,<5.3",
+    "djangorestframework-stubs>=3.15",
+    "import-linter>=2.17",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+python_files = ["test_*.py"]
+testpaths = ["platform_core", "ai_interview", "ai_coach", "standalone", "../tests"]
+addopts = "-ra --strict-markers --disable-socket --allow-unix-socket"
+filterwarnings = [
+    "ignore::DeprecationWarning:litellm.*",
+    "ignore::DeprecationWarning:pydantic.*",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["**/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "DJ", "SIM", "RUF"]
+ignore = ["S101", "RUF012", "DJ001"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106", "S311", "E501"]
+"**/management/commands/**" = ["E501"]
+"platform_core/llm/fake_provider.py" = ["E501", "S311"]
+"ai_coach/capabilities/roadmap/catalog_seed.py" = ["E501"]  # a data table
+
+[tool.mypy]
+python_version = "3.13"
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = true
+exclude = ["migrations/", "tests/"]
+
+[[tool.mypy.overrides]]
+module = ["config.settings.*"]
+ignore_errors = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings.test"
+
+# Module boundaries (as knxt-platform's .importlinter): modules talk through each other's public.py only.
+[tool.importlinter]
+root_packages = ["ai_coach", "ai_interview", "platform_core", "standalone", "workers", "config"]
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "AI Coach reaches AI Interview only through ai_interview.public"
+type = "forbidden"
+source_modules = ["ai_coach"]
+forbidden_modules = ["ai_interview"]
+ignore_imports = ["ai_coach.** -> ai_interview.public", "ai_coach.tests.** -> ai_interview.**"]  # tests inspect rows
+
+[[tool.importlinter.contracts]]
+name = "AI Interview never imports AI Coach"
+type = "forbidden"
+source_modules = ["ai_interview"]
+forbidden_modules = ["ai_coach"]
+
+[[tool.importlinter.contracts]]
+name = "platform_core holds no business rules: it imports neither app"
+type = "forbidden"
+source_modules = ["platform_core"]
+forbidden_modules = ["ai_coach", "ai_interview"]

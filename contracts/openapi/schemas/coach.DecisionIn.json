@@ -1,0 +1,26 @@
+{
+  "properties": {
+    "accept": {
+      "title": "Accept",
+      "type": "boolean"
+    },
+    "consents": {
+      "default": [],
+      "items": {
+        "enum": [
+          "recording",
+          "proctoring",
+          "ai_processing"
+        ],
+        "type": "string"
+      },
+      "title": "Consents",
+      "type": "array"
+    }
+  },
+  "required": [
+    "accept"
+  ],
+  "title": "DecisionIn",
+  "type": "object"
+}

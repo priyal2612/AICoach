@@ -1,0 +1,8 @@
+# Optional local services. Without them the API runs background work in a thread and stores files on disk, which is fine
+# for development. Voice and video interviews need nothing here: the browser talks to the API directly.
+#
+#   docker compose -f infrastructure/docker/docker-compose.yml up
+services:
+  redis:  # the Celery broker (set CELERY_BROKER_URL=redis://127.0.0.1:6379/0)
+    image: redis:7-alpine
+    ports: ["6379:6379"]

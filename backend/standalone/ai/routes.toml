@@ -1,0 +1,77 @@
+# AI task routing for AI Coach and AI Interview (format of knxt/ai/routes.toml). Every task runs on settings.LLM_DEFAULT_MODEL
+# (openai/gpt-6-luna in knxt) unless routed elsewhere here. Copy the task blocks into knxt/ai/routes.toml when the modules move.
+
+# Model families. Standalone runs on Gemini (GEMINI_API_KEY): with only that key, LLM_DEFAULT_MODEL is
+# gemini/<MODEL_MAIN>. In knxt, Gemini is an on-demand family: copying this switch into knxt/ai/routes.toml needs
+# Karan's recorded approval (AI-06: approved_by, approved_on, approval).
+[models."openai/*"]
+enabled = true
+
+[models."gemini/*"]
+enabled = true
+
+# Every task runs on settings.LLM_DEFAULT_MODEL (openai/gpt-6-luna, as knxt). max_output_tokens includes any
+# hidden thinking (Gemini 3.x thinks ~300-500 tokens even at effort "none"), so every task keeps ~1,500
+# tokens of room above its answer (otherwise: "The answer was cut off").
+
+# ---- AI Coach (ai_coach/prompts.py)
+[tasks.coach_route]  # the router: which capabilities, in which mode - small and fast
+effort = "low"
+max_output_tokens = 2500
+
+[tasks.coach_guidance]  # the guidance agent: one AgentStep per round
+effort = "low"
+max_output_tokens = 3500
+
+[tasks.coach_roadmap]
+effort = "medium"
+max_output_tokens = 6000
+
+[tasks.coach_qna_questions]
+effort = "low"
+max_output_tokens = 7500
+
+[tasks.coach_qna_feedback]
+effort = "low"
+max_output_tokens = 3500
+
+[tasks.coach_resume_check]
+effort = "medium"
+max_output_tokens = 6000
+
+[tasks.coach_resume_build]
+effort = "medium"
+max_output_tokens = 6000
+
+[tasks.coach_resume_improve]
+effort = "medium"
+max_output_tokens = 6000
+
+# ---- AI Interview (ai_interview/prompts.py)
+[tasks.interview_plan]  # once per interview, while the candidate waits to start: no extended thinking
+effort = "none"
+max_output_tokens = 3000
+
+[tasks.interview_question]  # on the live path: keep it fast
+effort = "none"
+max_output_tokens = 2000
+
+[tasks.interview_turn]  # voice: has the candidate finished? on the live path, tiny
+effort = "none"
+max_output_tokens = 1500
+
+[tasks.interview_evaluate]  # on the live path (the candidate is waiting): a quick evaluation, no extended
+effort = "none"             # thinking; the thorough, reasoned evaluation is the background report
+max_output_tokens = 2500
+
+[tasks.interview_mcq_generate]  # only when the reviewed bank runs short
+effort = "low"
+max_output_tokens = 4500
+
+[tasks.interview_answer_review]  # background, one per answer of a finished interview
+effort = "low"
+max_output_tokens = 3000
+
+[tasks.interview_report]  # background
+effort = "medium"
+max_output_tokens = 6000

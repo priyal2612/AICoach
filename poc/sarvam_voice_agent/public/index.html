@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POC · Sarvam voice agent interviewer</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
+    .poc { background: #fef3c7; border: 1px solid #f59e0b; padding: .5rem .75rem; border-radius: 6px; font-size: 13px; }
+    label { display: block; margin: .5rem 0 .2rem; font-weight: 600; font-size: 13px; }
+    input, textarea, select { width: 100%; box-sizing: border-box; padding: .4rem; font: inherit; }
+    textarea { height: 3.5rem; }
+    .row { display: flex; gap: 1rem; } .row > div { flex: 1; }
+    button { margin: 1rem .5rem 0 0; padding: .55rem 1.2rem; font: inherit; cursor: pointer; }
+    #transcript { border: 1px solid #e5e7eb; border-radius: 6px; padding: .5rem .75rem; height: 300px; overflow-y: auto; margin-top: 1rem; }
+    #transcript .bot { color: #1d4ed8; } #transcript p { margin: .3rem 0; }
+    meter { width: 120px; } .muted { color: #6b7280; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <p class="poc">Proof of concept, not the real interview. The interviewer is a Sarvam Voice Agent (ASR, LLM and Bulbul voice all run at Sarvam). Session <code id="sid"></code></p>
+  <h1>Spoken interview · Sarvam voice agent</h1>
+  <div class="row">
+    <div><label for="role">Role</label><input id="role" value="Backend Engineer" /></div>
+    <div><label for="seniority">Seniority</label>
+      <select id="seniority"><option>junior</option><option selected>mid</option><option>senior</option></select></div>
+  </div>
+  <label for="resume">Resume (optional)</label><textarea id="resume"></textarea>
+  <label for="jd">Job description (optional)</label><textarea id="jd"></textarea>
+  <label style="font-weight:400"><input id="camera" type="checkbox" checked style="width:auto" /> Video mode (show my camera; it stays in the browser, Sarvam only gets audio)</label>
+  <video id="cam" autoplay muted playsinline hidden style="width:320px;border-radius:8px;margin-top:.5rem;transform:scaleX(-1)"></video><br />
+  <button id="start">Start interview</button><button id="end" disabled>End interview</button>
+  <p id="status" class="muted">Idle. Say "I'd like to end the interview" (or press End) to finish.</p>
+  <p class="muted">Mic <meter id="mic"></meter> &nbsp; Interviewer <meter id="spk"></meter></p>
+  <p id="latency"><em>Wait after each answer will show here.</em></p>
+  <div id="transcript"></div>
+  <script type="module" src="/app.bundle.js"></script>
+</body>
+</html>

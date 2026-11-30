@@ -1,0 +1,1 @@
+Write count multiple-choice questions on topic at difficulty for the role. Each has exactly 4 options, exactly one correct (correct_index, 0-based), plausible distractors, no "all of the above" or "none of the above", and a short explanation of why the answer is right. Test understanding and application, not trivia or memorised numbers. Do not repeat any question in exclude.

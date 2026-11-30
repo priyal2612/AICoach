@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "reason": {
+      "default": "candidate interrupted",
+      "maxLength": 120,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "title": "CancelTurnIn",
+  "type": "object"
+}

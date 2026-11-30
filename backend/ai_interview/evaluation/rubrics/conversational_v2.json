@@ -1,0 +1,13 @@
+{
+  "version": "conversational-v2",
+  "dimensions": {
+    "technical_depth": "Accurate, specific technical content at the depth the role and seniority need. From every answer: correctness (where there is a right answer) and depth.",
+    "problem_solving": "Breaks problems down, weighs trade-offs, explains the reasoning. From the per-answer reasoning and depth.",
+    "communication": "Clear, structured, concise. From per-answer clarity and structure, less points for heavy filler words and for many too-short or rambling answers.",
+    "evidence": "Concrete first-hand examples with measurable results. From per-answer evidence, less points when few answers mention numbers.",
+    "relevance": "Answers the question that was asked. Fully = 100, partly = 50, not = 0; an off-topic answer counts as 0.",
+    "role_fit": "Shows what the job description asks for: shown = 100, partly = 50, not shown = 0. Without a job description, the mean of technical depth and problem solving."
+  },
+  "weights": {"technical_depth": 0.25, "problem_solving": 0.15, "communication": 0.15, "evidence": 0.15, "relevance": 0.15, "role_fit": 0.15},
+  "readiness": [[85, "Strong"], [70, "Ready with polish"], [50, "Getting there"], [0, "Not ready yet"]]
+}

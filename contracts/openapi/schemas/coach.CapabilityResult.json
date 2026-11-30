@@ -1,0 +1,74 @@
+{
+  "$defs": {
+    "Card": {
+      "description": "A structured block the UI renders under the reply (a roadmap, a resume check, a launch confirmation ...).",
+      "properties": {
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "title": "Card",
+      "type": "object"
+    }
+  },
+  "description": "What every capability returns. `text` goes into the reply; `data` is the minimal output a later step may use\n(e.g. the resume checker's top issues for the resume builder) - never the whole conversation.",
+  "properties": {
+    "capability": {
+      "enum": [
+        "guidance",
+        "roadmap",
+        "interview_qna",
+        "resume_checker",
+        "resume_builder",
+        "interview_launch"
+      ],
+      "title": "Capability",
+      "type": "string"
+    },
+    "status": {
+      "default": "done",
+      "enum": [
+        "done",
+        "needs_info",
+        "awaiting_confirmation",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "text": {
+      "default": "",
+      "title": "Text",
+      "type": "string"
+    },
+    "cards": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Card"
+      },
+      "title": "Cards",
+      "type": "array"
+    },
+    "data": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Data",
+      "type": "object"
+    }
+  },
+  "required": [
+    "capability"
+  ],
+  "title": "CapabilityResult",
+  "type": "object"
+}

@@ -1,0 +1,10 @@
+{"message": "What should I focus on to become a backend developer?", "capabilities": ["guidance"], "mode": "single"}
+{"message": "Make me a roadmap to learn SQL, 5 hours a week", "capabilities": ["roadmap"], "mode": "single"}
+{"message": "Give me interview questions for a data analyst role", "capabilities": ["interview_qna"], "mode": "single"}
+{"message": "Can you review my resume for a backend role?", "capabilities": ["resume_checker"], "mode": "single"}
+{"message": "Improve my resume for a Data Engineer role", "capabilities": ["resume_builder"], "mode": "single"}
+{"message": "Review my resume and conduct a backend mock interview", "capabilities": ["resume_checker", "interview_launch"], "mode": "sequential"}
+{"message": "Make a roadmap for SQL and give me interview questions for data analyst", "capabilities": ["roadmap", "interview_qna"], "mode": "parallel"}
+{"message": "Start a voice interview for Data Analyst", "capabilities": ["interview_launch"], "mode": "single"}
+{"message": "Give me an MCQ quiz on Python for a backend developer", "capabilities": ["interview_launch"], "mode": "single"}
+{"message": "Check my resume then rewrite it for a frontend developer role", "capabilities": ["resume_checker", "resume_builder"], "mode": "sequential"}

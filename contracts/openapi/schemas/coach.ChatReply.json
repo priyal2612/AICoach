@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "Card": {
+      "description": "A structured block the UI renders under the reply (a roadmap, a resume check, a launch confirmation ...).",
+      "properties": {
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "title": "Card",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "conversation_id": {
+      "format": "uuid",
+      "title": "Conversation Id",
+      "type": "string"
+    },
+    "message_id": {
+      "format": "uuid",
+      "title": "Message Id",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "cards": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Card"
+      },
+      "title": "Cards",
+      "type": "array"
+    },
+    "mode": {
+      "title": "Mode",
+      "type": "string"
+    },
+    "capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Capabilities",
+      "type": "array"
+    },
+    "awaiting_confirmation": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Awaiting Confirmation"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "message_id",
+    "text",
+    "mode"
+  ],
+  "title": "ChatReply",
+  "type": "object"
+}

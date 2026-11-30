@@ -1,0 +1,22 @@
+{
+  "properties": {
+    "granted": {
+      "items": {
+        "enum": [
+          "recording",
+          "proctoring",
+          "ai_processing"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Granted",
+      "type": "array"
+    }
+  },
+  "required": [
+    "granted"
+  ],
+  "title": "ConsentsIn",
+  "type": "object"
+}

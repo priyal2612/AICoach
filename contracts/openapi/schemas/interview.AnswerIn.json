@@ -1,0 +1,34 @@
+{
+  "properties": {
+    "turn_id": {
+      "format": "uuid",
+      "title": "Turn Id",
+      "type": "string"
+    },
+    "text": {
+      "default": "",
+      "maxLength": 8000,
+      "title": "Text",
+      "type": "string"
+    },
+    "option": {
+      "anyOf": [
+        {
+          "maximum": 9,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Option"
+    }
+  },
+  "required": [
+    "turn_id"
+  ],
+  "title": "AnswerIn",
+  "type": "object"
+}

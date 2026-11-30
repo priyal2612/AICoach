@@ -1,0 +1,396 @@
+{
+  "$defs": {
+    "Feedback": {
+      "additionalProperties": false,
+      "description": "Per-answer feedback; returned only when the purpose's policy shows it (practice).",
+      "properties": {
+        "score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Score"
+        },
+        "correct": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correct"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "strengths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Strengths",
+          "type": "array"
+        },
+        "gaps": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Gaps",
+          "type": "array"
+        },
+        "explanation": {
+          "default": "",
+          "title": "Explanation",
+          "type": "string"
+        }
+      },
+      "title": "Feedback",
+      "type": "object"
+    },
+    "InterviewConfig": {
+      "additionalProperties": false,
+      "description": "The separate configuration dimensions; domain/policies.py lists which combinations are valid.",
+      "properties": {
+        "assessment_mode": {
+          "default": "conversational",
+          "enum": [
+            "conversational",
+            "mcq",
+            "coding"
+          ],
+          "title": "Assessment Mode",
+          "type": "string"
+        },
+        "interaction_channel": {
+          "default": "text",
+          "enum": [
+            "text",
+            "voice",
+            "video"
+          ],
+          "title": "Interaction Channel",
+          "type": "string"
+        },
+        "purpose": {
+          "default": "practice",
+          "enum": [
+            "practice",
+            "assessment"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "proctoring_enabled": {
+          "default": false,
+          "title": "Proctoring Enabled",
+          "type": "boolean"
+        },
+        "recording_enabled": {
+          "default": false,
+          "title": "Recording Enabled",
+          "type": "boolean"
+        },
+        "interviewer_visual": {
+          "const": "none",
+          "default": "none",
+          "title": "Interviewer Visual",
+          "type": "string"
+        },
+        "language": {
+          "default": "en-IN",
+          "enum": [
+            "en-IN",
+            "hi-IN"
+          ],
+          "title": "Language",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Role",
+          "type": "string"
+        },
+        "seniority": {
+          "default": "mid",
+          "enum": [
+            "junior",
+            "mid",
+            "senior"
+          ],
+          "title": "Seniority",
+          "type": "string"
+        },
+        "focus": {
+          "default": "mixed",
+          "enum": [
+            "technical",
+            "behavioral",
+            "mixed"
+          ],
+          "title": "Focus",
+          "type": "string"
+        },
+        "topics": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Topics",
+          "type": "array"
+        },
+        "jd_text": {
+          "default": "",
+          "maxLength": 20000,
+          "title": "Jd Text",
+          "type": "string"
+        },
+        "question_limit": {
+          "default": 5,
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Question Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "title": "InterviewConfig",
+      "type": "object"
+    },
+    "QuestionView": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "format": "uuid",
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "question",
+            "follow_up",
+            "mcq"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "topic": {
+          "default": "",
+          "title": "Topic",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "spoken_text": {
+          "default": "",
+          "title": "Spoken Text",
+          "type": "string"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "difficulty": {
+          "default": "",
+          "title": "Difficulty",
+          "type": "string"
+        },
+        "deadline_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline At"
+        }
+      },
+      "required": [
+        "turn_id",
+        "n",
+        "kind",
+        "question"
+      ],
+      "title": "QuestionView",
+      "type": "object"
+    },
+    "SessionView": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        },
+        "config": {
+          "$ref": "#/$defs/InterviewConfig"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "credits": {
+          "title": "Credits",
+          "type": "integer"
+        },
+        "missing_consents": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Consents",
+          "type": "array"
+        },
+        "current_question": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answered": {
+          "title": "Answered",
+          "type": "integer"
+        },
+        "question_limit": {
+          "title": "Question Limit",
+          "type": "integer"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "deadline_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deadline At"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "end_reason": {
+          "default": "",
+          "title": "End Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "version",
+        "config",
+        "source",
+        "credits",
+        "missing_consents",
+        "current_question",
+        "answered",
+        "question_limit",
+        "started_at",
+        "deadline_at",
+        "ended_at"
+      ],
+      "title": "SessionView",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "session": {
+      "$ref": "#/$defs/SessionView"
+    },
+    "feedback": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Feedback"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "next_question": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QuestionView"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "done": {
+      "default": false,
+      "title": "Done",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "session"
+  ],
+  "title": "TurnResult",
+  "type": "object"
+}

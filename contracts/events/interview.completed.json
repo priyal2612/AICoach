@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "interview.completed",
+  "description": "Published once per session (outbox key interview.completed:<session_id>) when its report is ready. Ids and a minimal summary only; consumers fetch the authorised summary via ai_interview.public.",
+  "type": "object",
+  "required": [
+    "event",
+    "version",
+    "session_id",
+    "user_id",
+    "assessment_mode",
+    "purpose",
+    "role",
+    "source",
+    "source_ref",
+    "overall",
+    "completed_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event": {
+      "const": "interview.completed"
+    },
+    "version": {
+      "const": 1
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assessment_mode": {
+      "enum": [
+        "conversational",
+        "mcq",
+        "coding"
+      ]
+    },
+    "purpose": {
+      "enum": [
+        "practice",
+        "assessment"
+      ]
+    },
+    "role": {
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "direct",
+        "coach"
+      ]
+    },
+    "source_ref": {
+      "type": "string",
+      "description": "the caller's stable id, e.g. coach_conversation:<id>"
+    },
+    "overall": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "completed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  }
+}

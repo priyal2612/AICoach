@@ -1,0 +1,638 @@
+openapi: 3.0.3
+info:
+  title: KonnectNXT AI Coach and AI Interview API
+  version: 1.0.0
+paths:
+  /api/v1/coach/conversations:
+    get:
+      operationId: coach_conversations_retrieve
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: coach_conversations_create
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/conversations/{conversation_id}:
+    get:
+      operationId: coach_conversations_retrieve_2
+      parameters:
+      - in: path
+        name: conversation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: coach_conversations_destroy
+      parameters:
+      - in: path
+        name: conversation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '204':
+          description: No response body
+  /api/v1/coach/conversations/{conversation_id}/launches/{launch_id}:
+    post:
+      operationId: coach_conversations_launches_create
+      description: 'POST {accept, consents}: confirm or decline an interview the Coach
+        proposed.'
+      parameters:
+      - in: path
+        name: conversation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: launch_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/conversations/{conversation_id}/messages:
+    post:
+      operationId: coach_conversations_messages_create
+      description: POST {text}; send an Idempotency-Key header so a retried send returns
+        the same reply.
+      parameters:
+      - in: path
+        name: conversation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/interview-summaries:
+    get:
+      operationId: coach_interview_summaries_retrieve
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/qna/feedback:
+    post:
+      operationId: coach_qna_feedback_create
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/qna/questions:
+    post:
+      operationId: coach_qna_questions_create
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/resume/checks:
+    get:
+      operationId: coach_resume_checks_retrieve
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: coach_resume_checks_create
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/resume/drafts:
+    get:
+      operationId: coach_resume_drafts_retrieve
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: coach_resume_drafts_create
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/resume/drafts/{draft_id}/export:
+    get:
+      operationId: coach_resume_drafts_export_retrieve
+      parameters:
+      - in: path
+        name: draft_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/roadmaps:
+    get:
+      operationId: coach_roadmaps_retrieve
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: coach_roadmaps_create
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/roadmaps/{roadmap_id}:
+    get:
+      operationId: coach_roadmaps_retrieve_2
+      parameters:
+      - in: path
+        name: roadmap_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/coach/roadmaps/{roadmap_id}/steps/{step_id}:
+    patch:
+      operationId: coach_roadmaps_steps_partial_update
+      parameters:
+      - in: path
+        name: roadmap_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: step_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - coach
+      responses:
+        '200':
+          description: No response body
+  /api/v1/host/jobs:
+    get:
+      operationId: host_jobs_retrieve
+      tags:
+      - host
+      responses:
+        '200':
+          description: No response body
+  /api/v1/host/profile:
+    get:
+      operationId: host_profile_retrieve
+      tags:
+      - host
+      responses:
+        '200':
+          description: No response body
+    put:
+      operationId: host_profile_update
+      tags:
+      - host
+      responses:
+        '200':
+          description: No response body
+  /api/v1/host/profile/resume:
+    post:
+      operationId: host_profile_resume_create
+      description: 'Upload a resume file (multipart field "file"): its text is saved
+        to the profile, with the skills it names.'
+      tags:
+      - host
+      responses:
+        '200':
+          description: No response body
+  /api/v1/host/quota:
+    get:
+      operationId: host_quota_retrieve
+      tags:
+      - host
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/review/flags:
+    get:
+      operationId: interview_review_flags_retrieve
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/review/flags/{flag_id}:
+    post:
+      operationId: interview_review_flags_create
+      parameters:
+      - in: path
+        name: flag_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions:
+    get:
+      operationId: interview_sessions_retrieve
+      description: 'GET: your interviews, newest first. POST: create one (send an
+        Idempotency-Key header).'
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: interview_sessions_create
+      description: 'GET: your interviews, newest first. POST: create one (send an
+        Idempotency-Key header).'
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}:
+    get:
+      operationId: interview_sessions_retrieve_2
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/answers:
+    post:
+      operationId: interview_sessions_answers_create
+      description: POST {turn_id, text | option} with an Idempotency-Key header.
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/cancel:
+    post:
+      operationId: interview_sessions_cancel_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/consents:
+    post:
+      operationId: interview_sessions_consents_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/pause:
+    post:
+      operationId: interview_sessions_pause_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/proctoring/events:
+    get:
+      operationId: interview_sessions_proctoring_events_retrieve
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: interview_sessions_proctoring_events_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/recordings:
+    get:
+      operationId: interview_sessions_recordings_retrieve
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: interview_sessions_recordings_destroy
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '204':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/recordings/chunks:
+    post:
+      operationId: interview_sessions_recordings_chunks_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/recordings/finish:
+    post:
+      operationId: interview_sessions_recordings_finish_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/report:
+    get:
+      operationId: interview_sessions_report_retrieve
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/resume:
+    post:
+      operationId: interview_sessions_resume_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/speech/phrases/{key}:
+    get:
+      operationId: interview_sessions_speech_phrases_retrieve
+      description: The interviewer's fixed lines (media/speech.PHRASES), e.g. offering
+        to repeat after a long silence.
+      parameters:
+      - in: path
+        name: key
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/start:
+    post:
+      operationId: interview_sessions_start_create
+      description: |-
+        Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
+        e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name).
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/summary:
+    get:
+      operationId: interview_sessions_summary_retrieve
+      description: The limited summary other modules may read (null until the report
+        is ready).
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/turns/{turn_id}/cancel:
+    post:
+      operationId: interview_sessions_turns_cancel_create
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: turn_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/turns/{turn_id}/speech:
+    get:
+      operationId: interview_sessions_turns_speech_retrieve
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: turn_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/{session_id}/voice/answers:
+    post:
+      operationId: interview_sessions_voice_answers_create
+      description: |-
+        One stretch of speech after a pause. The page keeps `so_far` (what was said since the question) and sends it
+        back with each stretch; `final=1` (no audio needed) means: the candidate has gone quiet, take what they said.
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/sessions/preview:
+    post:
+      operationId: interview_sessions_preview_create
+      description: 'POST an InterviewConfig: is it valid, what does it cost, which
+        consents does it need? Creates nothing.'
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+components: {}

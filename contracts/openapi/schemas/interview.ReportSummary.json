@@ -1,0 +1,80 @@
+{
+  "additionalProperties": false,
+  "description": "The limited view another module (the Coach) may read: no transcript, no recordings, no proctoring data.",
+  "properties": {
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "role": {
+      "title": "Role",
+      "type": "string"
+    },
+    "assessment_mode": {
+      "title": "Assessment Mode",
+      "type": "string"
+    },
+    "purpose": {
+      "title": "Purpose",
+      "type": "string"
+    },
+    "overall": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Overall"
+    },
+    "strengths": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Strengths",
+      "type": "array"
+    },
+    "improvements": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Improvements",
+      "type": "array"
+    },
+    "practice_topics": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Practice Topics",
+      "type": "array"
+    },
+    "completed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Completed At"
+    }
+  },
+  "required": [
+    "session_id",
+    "role",
+    "assessment_mode",
+    "purpose",
+    "overall",
+    "strengths",
+    "improvements",
+    "practice_topics",
+    "completed_at"
+  ],
+  "title": "ReportSummary",
+  "type": "object"
+}

@@ -1,0 +1,163 @@
+{
+  "$defs": {
+    "InterviewConfig": {
+      "additionalProperties": false,
+      "description": "The separate configuration dimensions; domain/policies.py lists which combinations are valid.",
+      "properties": {
+        "assessment_mode": {
+          "default": "conversational",
+          "enum": [
+            "conversational",
+            "mcq",
+            "coding"
+          ],
+          "title": "Assessment Mode",
+          "type": "string"
+        },
+        "interaction_channel": {
+          "default": "text",
+          "enum": [
+            "text",
+            "voice",
+            "video"
+          ],
+          "title": "Interaction Channel",
+          "type": "string"
+        },
+        "purpose": {
+          "default": "practice",
+          "enum": [
+            "practice",
+            "assessment"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "proctoring_enabled": {
+          "default": false,
+          "title": "Proctoring Enabled",
+          "type": "boolean"
+        },
+        "recording_enabled": {
+          "default": false,
+          "title": "Recording Enabled",
+          "type": "boolean"
+        },
+        "interviewer_visual": {
+          "const": "none",
+          "default": "none",
+          "title": "Interviewer Visual",
+          "type": "string"
+        },
+        "language": {
+          "default": "en-IN",
+          "enum": [
+            "en-IN",
+            "hi-IN"
+          ],
+          "title": "Language",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Role",
+          "type": "string"
+        },
+        "seniority": {
+          "default": "mid",
+          "enum": [
+            "junior",
+            "mid",
+            "senior"
+          ],
+          "title": "Seniority",
+          "type": "string"
+        },
+        "focus": {
+          "default": "mixed",
+          "enum": [
+            "technical",
+            "behavioral",
+            "mixed"
+          ],
+          "title": "Focus",
+          "type": "string"
+        },
+        "topics": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Topics",
+          "type": "array"
+        },
+        "jd_text": {
+          "default": "",
+          "maxLength": 20000,
+          "title": "Jd Text",
+          "type": "string"
+        },
+        "question_limit": {
+          "default": 5,
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Question Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "title": "InterviewConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "config": {
+      "$ref": "#/$defs/InterviewConfig"
+    },
+    "idempotency_key": {
+      "maxLength": 120,
+      "minLength": 8,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "consents": {
+      "default": [],
+      "items": {
+        "enum": [
+          "recording",
+          "proctoring",
+          "ai_processing"
+        ],
+        "type": "string"
+      },
+      "title": "Consents",
+      "type": "array"
+    },
+    "source": {
+      "default": "direct",
+      "enum": [
+        "direct",
+        "coach"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "source_ref": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Source Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "config",
+    "idempotency_key"
+  ],
+  "title": "CreateInterview",
+  "type": "object"
+}
