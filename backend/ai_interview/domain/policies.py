@@ -25,18 +25,19 @@ class Combination:
     channel: str
     visuals: tuple[str, ...]
     purposes: tuple[str, ...] = (P.PRACTICE, P.ASSESSMENT)
-    proctoring: bool = False  # proctoring may be switched on (assessment only)
+    proctoring: tuple[str, ...] = ()  # the purposes proctoring may be switched on for
     recording: bool = False  # recording may be switched on
     available: bool = True
 
 
 VALID_COMBINATIONS = (
-    Combination(M.MCQ, C.TEXT, (V.NONE,), proctoring=True),
+    Combination(M.MCQ, C.TEXT, (V.NONE,), proctoring=(P.ASSESSMENT,)),
     Combination(M.CONVERSATIONAL, C.TEXT, (V.NONE,)),
     Combination(M.CONVERSATIONAL, C.VOICE, (V.NONE,), recording=True),
-    # video = the candidate's camera; the interviewer stays voice-only (an interviewer avatar is planned later)
-    Combination(M.CONVERSATIONAL, C.VIDEO, (V.NONE,), proctoring=True, recording=True),
-    Combination(M.CODING, C.TEXT, (V.NONE,), proctoring=True, available=False),  # sandbox not built yet
+    # video = the candidate's camera; the interviewer stays voice-only (an interviewer avatar is planned later).
+    # Any video interview may be proctored, practice included (a candidate can rehearse a proctored round).
+    Combination(M.CONVERSATIONAL, C.VIDEO, (V.NONE,), proctoring=(P.PRACTICE, P.ASSESSMENT), recording=True),
+    Combination(M.CODING, C.TEXT, (V.NONE,), proctoring=(P.ASSESSMENT,), available=False),  # sandbox not built yet
 )
 
 CREDITS: dict[tuple[str, str], int] = {(M.MCQ, C.TEXT): 1, (M.CONVERSATIONAL, C.TEXT): 1,
@@ -82,8 +83,8 @@ def validate(mode: str, channel: str, purpose: str, visual: str, proctoring: boo
         raise ValidationFailed(f"interviewer_visual must be one of {', '.join(combo.visuals)} for {channel}.")
     if purpose not in combo.purposes:
         raise ValidationFailed(f"purpose must be one of {', '.join(combo.purposes)}.")
-    if proctoring and not (combo.proctoring and purpose == P.ASSESSMENT):
-        raise ValidationFailed("Proctoring is only for assessments, and not for this interview type.")
+    if proctoring and purpose not in combo.proctoring:
+        raise ValidationFailed("Proctoring is available for video interviews and MCQ assessments only.")
     if recording and not combo.recording:
         raise ValidationFailed("This interview type can't be recorded.")
     if question_limit < MIN_QUESTIONS[mode]:

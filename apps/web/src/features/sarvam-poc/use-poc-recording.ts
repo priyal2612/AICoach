@@ -28,6 +28,7 @@ export type RecordingQuality = { width: number; height: number; fps: number; mbp
 export function usePocRecording(sessionId: string, stream: MediaStream | null, enabled: boolean) {
   const [status, setStatus] = useState<RecordingStatus>("off");
   const [quality, setQuality] = useState<RecordingQuality>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null); // the recording's 0:00, for proctoring times
 
   useEffect(() => {
     if (!enabled || !stream || typeof MediaRecorder === "undefined") return;
@@ -64,13 +65,15 @@ export function usePocRecording(sessionId: string, stream: MediaStream | null, e
       const n = seq++;
       chain = chain.then(() => upload(e.data, n));
     };
-    recorder.onstop = () => setStatus((s) => (s === "failed" ? s : "stopped"));
+    // "stopped" only once the last piece is uploaded (checking the recording afterwards needs all of it)
+    recorder.onstop = () => { void chain.then(() => setStatus((s) => (s === "failed" ? s : "stopped"))); };
     recorder.start(PIECE_MS);
+    setStartedAt(Date.now());
     setStatus("recording");
     return () => {
       if (recorder.state !== "inactive") recorder.stop();
     };
   }, [enabled, sessionId, stream]);
 
-  return { status, quality };
+  return { status, quality, startedAt };
 }

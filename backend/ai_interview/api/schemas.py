@@ -33,7 +33,8 @@ class CancelTurnIn(BaseModel):
 
 class ProctoringEventIn(BaseModel):
     kind: Literal["tab_hidden", "window_blur", "fullscreen_exit", "paste", "copy", "camera_off", "mic_muted",
-                  "no_face_visible", "multiple_faces"]
+                  "no_face_visible", "multiple_faces", "looking_away", "phone_visible", "book_visible",
+                  "another_person"]
     at: str  # ISO 8601, the browser's clock
     duration_ms: int = Field(default=0, ge=0, le=3_600_000)
 

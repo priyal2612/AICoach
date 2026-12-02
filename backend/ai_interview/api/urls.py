@@ -31,4 +31,6 @@ urlpatterns = [
     path(f"{S}/proctoring/events", proctoring_routes.ProctoringEventsView.as_view()),
     path("review/flags", proctoring_routes.ReviewQueueView.as_view()),
     path("review/flags/<uuid:flag_id>", proctoring_routes.ReviewFlagView.as_view()),
+    path("review/sessions", proctoring_routes.ReviewSessionsView.as_view()),
+    path("review/sessions/<uuid:session_id>/proctoring-report.pdf", proctoring_routes.RecruiterReportView.as_view()),
 ]

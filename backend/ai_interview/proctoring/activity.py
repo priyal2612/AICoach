@@ -25,8 +25,13 @@ LABELS = {
     "mic_muted": "Microphone muted",
     "no_face_visible": "No face visible in the camera",
     "multiple_faces": "More than one face in the camera",
+    "looking_away": "Looked away from the screen",
+    "phone_visible": "A phone in the camera",
+    "book_visible": "A book or notes in the camera",
+    "another_person": "Another person in the camera",
 }
-TIMED = {"tab_hidden", "window_blur", "camera_off", "mic_muted", "no_face_visible"}
+TIMED = {"tab_hidden", "window_blur", "camera_off", "mic_muted", "no_face_visible", "multiple_faces", "looking_away",
+         "phone_visible", "book_visible", "another_person"}
 
 
 def summary(session: InterviewSession) -> dict[str, Any] | None:

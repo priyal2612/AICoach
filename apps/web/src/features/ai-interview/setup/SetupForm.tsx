@@ -11,8 +11,16 @@ import { DocumentUpload } from "./DocumentUpload";
 export const CONSENT_TEXT: Record<string, string> = {
   ai_processing: "My answers are evaluated by AI to give me feedback and a report.",
   recording: "The interview is recorded and kept for 30 days, then deleted. I can delete it sooner.",
-  proctoring: "Browser signals (tab switches, camera off, paste) are logged for human review. They are not a verdict.",
+  proctoring: "The interview is proctored: tab switches, paste, camera off and, on video, checks run in my browser " +
+    "(face in view, looking away, a phone, book or another person in frame) are logged. The recruiter gets a " +
+    "proctoring report and I see the same in mine. They are for human review, not a verdict.",
 };
+
+/** Video interviews can be proctored for practice or assessment; MCQ tests for assessments only (as the API). */
+export function canProctor(c: Pick<InterviewConfig, "assessment_mode" | "interaction_channel" | "purpose">): boolean {
+  if (c.interaction_channel === "video") return true;
+  return c.assessment_mode === "mcq" && c.purpose === "assessment";
+}
 
 export function requiredConsents(c: Pick<InterviewConfig, "recording_enabled" | "proctoring_enabled">): string[] {
   return ["ai_processing", ...(c.recording_enabled ? ["recording"] : []), ...(c.proctoring_enabled ? ["proctoring"] : [])];
@@ -46,7 +54,10 @@ export function SetupForm() {
   const [resumeName, setResumeName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = <K extends keyof InterviewConfig>(k: K, v: InterviewConfig[K]) => setC((p) => ({ ...p, [k]: v }));
+  // any change that makes proctoring unavailable also switches it off
+  const setC2 = (f: (p: InterviewConfig) => InterviewConfig) =>
+    setC((p) => { const n = f(p); return canProctor(n) ? n : { ...n, proctoring_enabled: false }; });
+  const set = <K extends keyof InterviewConfig>(k: K, v: InterviewConfig[K]) => setC2((p) => ({ ...p, [k]: v }));
   const mcq = c.assessment_mode === "mcq";
   const media = c.interaction_channel !== "text";
   const needed = requiredConsents(c);
@@ -81,13 +92,13 @@ export function SetupForm() {
         <Field label="Type">
           <Select value={c.assessment_mode} onChange={(e) => {
             const mode = e.target.value as InterviewConfig["assessment_mode"];
-            setC((p) => ({ ...p, assessment_mode: mode, interaction_channel: mode === "mcq" ? "text" : p.interaction_channel, question_limit: mode === "mcq" ? 10 : 5 }));
+            setC2((p) => ({ ...p, assessment_mode: mode, interaction_channel: mode === "mcq" ? "text" : p.interaction_channel, question_limit: mode === "mcq" ? 10 : 5 }));
           }} options={[["conversational", "Mock interview (questions and answers)"], ["mcq", "MCQ test"], ["coding", "Coding round (coming soon)"]]} />
         </Field>
         <Field label="How">
           <Select value={c.interaction_channel} disabled={mcq} onChange={(e) => {
             const ch = e.target.value as InterviewConfig["interaction_channel"];
-            setC((p) => ({ ...p, interaction_channel: ch, recording_enabled: ch === "text" ? false : p.recording_enabled, proctoring_enabled: ch === "voice" ? false : p.proctoring_enabled }));
+            setC2((p) => ({ ...p, interaction_channel: ch, recording_enabled: ch === "text" ? false : p.recording_enabled }));
           }} options={[["text", "Typed"], ["voice", "Voice"], ["video", "Video (your camera; the interviewer is voice-only)"]]} />
         </Field>
         <Field label="Purpose" hint={c.purpose === "practice" ? "Feedback in the final report." : "Timed; feedback in the final report."}>
@@ -109,7 +120,7 @@ export function SetupForm() {
         )}
         <div className="flex flex-col gap-2 pt-6 text-sm">
           {media && <label className="flex gap-2"><input type="checkbox" checked={c.recording_enabled} onChange={(e) => set("recording_enabled", e.target.checked)} /> Record it</label>}
-          {c.purpose === "assessment" && c.interaction_channel !== "voice" && (
+          {canProctor(c) && (
             <label className="flex gap-2"><input type="checkbox" checked={c.proctoring_enabled} onChange={(e) => set("proctoring_enabled", e.target.checked)} /> Proctored</label>
           )}
         </div>

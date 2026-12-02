@@ -30,11 +30,25 @@ function RecMark() {
   );
 }
 
-// The face count runs in this browser only; where the browser has no face detector, say so instead of pretending.
-function FaceCheckBadge({ status }: { status: FaceCheck }) {
-  if (status === "on") return <Badge tone="indigo">face check on</Badge>;
-  if (status === "unavailable") return <Badge>face check not supported in this browser</Badge>;
+// The camera checks run in this browser only; where they can't, say so instead of pretending.
+export function FaceCheckBadge({ status }: { status: FaceCheck }) {
+  if (status === "starting") return <Badge>camera checks loading…</Badge>;
+  if (status === "on") return <Badge tone="indigo">camera checks on</Badge>;
+  if (status === "basic") return <Badge tone="indigo">face check on (basic)</Badge>;
+  if (status === "unavailable") return <Badge>camera checks not supported in this browser</Badge>;
   return null;
+}
+
+// Over the video while something is off, so the candidate can fix it straight away.
+export function Alerts({ alerts }: { alerts: string[] }) {
+  if (!alerts.length) return null;
+  return (
+    <div className="absolute inset-x-3 bottom-3 flex flex-col gap-1" role="alert">
+      {alerts.map((a) => (
+        <p key={a} className="rounded-md bg-amber-500/90 px-3 py-1.5 text-sm font-medium text-black">{a}</p>
+      ))}
+    </div>
+  );
 }
 
 export function VideoRoom({ session, onUpdate }: Props) {
@@ -43,7 +57,7 @@ export function VideoRoom({ session, onUpdate }: Props) {
   const recording = useRecording(session.id, voice.recordStream, c.recording_enabled);
   const proctoring = useProctoring(session.id, c.proctoring_enabled);
   const preview = useRef<HTMLVideoElement>(null);
-  const faceCheck = useCameraProctoring({ proctoring, enabled: c.proctoring_enabled, stream: voice.stream,
+  const camera = useCameraProctoring({ proctoring, enabled: c.proctoring_enabled, stream: voice.stream,
     hasCamera: voice.hasCamera, video: preview });
 
   useEffect(() => {
@@ -60,11 +74,12 @@ export function VideoRoom({ session, onUpdate }: Props) {
           </p>
         )}
         {recording === "recording" && <RecMark />}
+        {c.proctoring_enabled && <Alerts alerts={camera.alerts} />}
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         {recording === "failed" && <RecordingBadge status={recording} />}
         {c.proctoring_enabled && <Badge tone="amber">proctored (you agreed)</Badge>}
-        {c.proctoring_enabled && <FaceCheckBadge status={faceCheck} />}
+        {c.proctoring_enabled && <FaceCheckBadge status={camera.status} />}
       </div>
       <LiveRoom voice={voice} withCamera />
     </div>

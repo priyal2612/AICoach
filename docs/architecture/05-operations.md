@@ -16,7 +16,12 @@
 ## Proctoring (optional, consent-based)
 
 * **Scope**: browser/device signals only - page hidden, focus lost, fullscreen left, paste/copy, camera or mic off,
-  and (video) a browser-side count of faces in frame. Assessments only; never for practice.
+  and (video) what the candidate's own browser measures in the camera picture: faces in frame, head or eyes turned
+  away, a phone, book or second person in frame. Offered for any video interview (practice or assessment) and for
+  MCQ assessments (`domain/policies.VALID_COMBINATIONS`); never for voice-only or typed interviews.
+* **Not possible from a web page** (would need a desktop/lockdown app): seeing other apps or processes (screen-share
+  tools, VMs), blocking OS shortcuts such as Alt+Tab. Switching away is still measured (`tab_hidden`/`window_blur`).
+* **Not built**: identity verification against an ID photo (biometric data: needs its own consent and retention).
 * **Consent**: explicit, versioned (`CONSENT_TEXT_VERSION`), before start; withdrawal stops collection.
 * **Never**: inferring honesty, emotion, personality, ability or job suitability from faces, voice or appearance.
 * **Flags, not verdicts**: rules (`proctoring/policies.RULES`) raise `ReviewFlag`s with the raw events as evidence;
@@ -26,16 +31,25 @@
   * time away is measured: one period from the page being hidden or losing focus until it is visible and focused
     again, sent as one `tab_hidden` (the page was hidden) or `window_blur` (another window or app) with its length;
   * `camera_off` and `mic_muted` are periods with their length (no camera, track ended or muted);
-  * faces are counted every 2 s while the camera works: `no_face_visible` (3 s or more) and `multiple_faces` (2 s or
-    more). The counter is the browser's `FaceDetector`; where a browser has none (desktop Chrome on Windows usually)
-    the page shows "face check not supported" and no face signals are sent. `FACE_DETECTORS` is where an in-browser
-    library such as MediaPipe would be added;
+  * the camera picture is checked every second in the browser with MediaPipe (`hooks/vision.ts`; no frame leaves the
+    browser): FaceLandmarker gives the face count, head yaw/pitch and eye-gaze blendshapes; ObjectDetector
+    (EfficientDet-Lite2, COCO, on the CPU in a Web Worker) gives phones, books and people (every check live, every 2nd second when checking a recording). Signals: `no_face_visible` (3 s+),
+    `multiple_faces` (2 s+), `looking_away` (5 s+, head beyond 30° yaw / 22° pitch from the candidate's own baseline
+    learnt in the first frames, or eyes off-screen), `phone_visible` (2 s+), `book_visible` (4 s+), `another_person`
+    (2+ people, 2 s+). The candidate sees a warning over their video while one is open. Models and WASM load from
+    Google's CDN (`NEXT_PUBLIC_MEDIAPIPE_WASM` / `NEXT_PUBLIC_MEDIAPIPE_MODELS` to self-host). If MediaPipe can't
+    load, the browser's `FaceDetector` counts faces only ("basic"); with neither, the page says so;
   * batches go every 5 s, at once when the candidate comes back, and a last time with `keepalive` when the interview
     ends or the page closes. The API accepts signals while the session runs, is paused or is ending, and for 2
     minutes after it completes (`event_ingestion.FINAL_BATCH_S`). MCQ assessments collect page signals too.
 * **What the candidate sees**: the report's `proctoring` section (`proctoring/activity.py`), built when the report
   is read: every observed signal with counts and time (one switch away included), the flags raised and how each
   was resolved. Only the candidate's own report has it; `ReportSummary` (other modules) never does.
+* **What the recruiter gets** (`proctoring/recruiter_report.py`): a PDF per proctored interview - candidate and
+  interview details, consent, outcome, flags with review status and notes, every signal with counts and time, and the
+  timeline. Built on request (never stored), staff/reviewers only, every download audited:
+  `GET review/sessions` (proctored interviews) and `GET review/sessions/<id>/proctoring-report.pdf`. Web:
+  `/interview/review` ("Proctoring reviews"), signed in as the seeded `recruiter` in standalone.
 * **Retention**: proctoring events and flags 30 days, recordings 30 days (`AI_INTERVIEW_RETENTION_DAYS`), deleted
   by the daily `apply_retention` job (audited). Candidates can delete recordings any time (withdraw consent).
 

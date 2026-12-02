@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from django.http import HttpResponse
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -31,6 +32,24 @@ class ReviewQueueView(ActorView):
     def get(self, request: Request) -> Response:
         _reviewer(request)
         return Response(review_service.queue(self.actor))
+
+
+class ReviewSessionsView(ActorView):
+    def get(self, request: Request) -> Response:
+        _reviewer(request)
+        return Response(review_service.proctored_sessions(self.actor))
+
+
+class RecruiterReportView(ActorView):
+    """The proctoring report PDF for one interview (recruiters/reviewers only)."""
+
+    def get(self, request: Request, session_id: UUID) -> HttpResponse:
+        _reviewer(request)
+        pdf, name = review_service.recruiter_pdf(self.actor, session_id)
+        res = HttpResponse(pdf, content_type="application/pdf")
+        res["Content-Disposition"] = f'attachment; filename="{name}"'
+        res["Cache-Control"] = "no-store"
+        return res
 
 
 class ReviewFlagView(ActorView):

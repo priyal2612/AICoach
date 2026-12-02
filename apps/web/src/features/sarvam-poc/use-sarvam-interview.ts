@@ -13,8 +13,16 @@ export type InterviewKind = "recruiter" | "candidate"; // a recruiter screening 
 export type PocSetup = {
   kind: InterviewKind; company: string; role: string; seniority: string; resume: string; jobDescription: string; questions: string[];
   withCamera: boolean; record: boolean;
+  /** Proctored: camera and page checks live, and the recording checked afterwards (needs `record`). */
+  proctor: boolean;
 };
 export type QA = { question: string; answer: string };
+/** What one POC call used and cost (worked out by the POC server: poc/sarvam_voice_agent/pricing.mjs). */
+export type PocUsage = {
+  call_seconds: number; billed_minutes: number; plan: string; rate_inr_per_min: number;
+  cost_inr: number; cost_usd: number; usd_inr: number; agent_characters: number; candidate_characters: number;
+  turns: number; connected: boolean; note: string;
+};
 
 // The interviewer's warning lines (from agent/interviewer_prompt.md), shown like the real interview's notice.
 const WARNING = /keep (this|it) professional|formal interview|will be noted in the assessment|somewhere quiet|quiet place/i;
@@ -42,6 +50,8 @@ export function useSarvamInterview(setup: PocSetup) {
   const transcript = useRef<{ role: string; content: string; at: string }[]>([]);
   const [lines, setLines] = useState<{ role: string; content: string; at: string }[]>([]); // shown after the interview
   const startedAt = useRef<string | null>(null); // the recording's start (or the call's), for caption times
+  const connectedAt = useRef<string | null>(null); // the call connected: Voice Agents bills from here (cost log)
+  const [usage, setUsage] = useState<PocUsage | null>(null);
   const pending = useRef({ question: "", askedAt: "", answer: [] as string[] });
   const asked = useRef(0);
   const meter = useRef({ lastVoice: 0, spokeSinceAgent: false, agentAudible: false, agentQuietSince: 0, noise: 0.01 });
@@ -118,7 +128,12 @@ export function useSarvamInterview(setup: PocSetup) {
     if (finished.current) return;
     finished.current = true;
     flushAnswer();
-    await post("end", { interaction_id: agent.current?.getInteractionId?.() ?? null, transcript: transcript.current, started_at: startedAt.current });
+    const ended = await post("end", {
+      interaction_id: agent.current?.getInteractionId?.() ?? null, transcript: transcript.current, started_at: startedAt.current,
+      connected_at: connectedAt.current, ended_at: new Date().toISOString(),
+    });
+    const body = ended && ended.ok ? await ended.json().catch(() => null) : null;
+    if (body?.usage) setUsage(body.usage as PocUsage);
     setLines([...transcript.current]);
     try { await agent.current?.stop(); } catch { /* already closed */ }
     clearInterval(timers.current.tick);
@@ -268,6 +283,7 @@ export function useSarvamInterview(setup: PocSetup) {
       agent.current = a;
       await a.start();
       if (!(await a.waitForConnect(15))) throw new Error("Couldn't connect to the interviewer. Try again.");
+      connectedAt.current = new Date().toISOString(); // billing starts when the call connects
       startedAt.current ??= new Date().toISOString();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -277,7 +293,7 @@ export function useSarvamInterview(setup: PocSetup) {
 
   useEffect(() => () => { agent.current?.stop().catch(() => undefined); }, []);
 
-  return { state, level, question, caption, heard, qa, waits, error, stream, recordStream, transcript: lines, hasCamera, start, end: finish, sessionId: sessionId.current };
+  return { state, level, question, caption, heard, qa, waits, error, stream, recordStream, transcript: lines, hasCamera, start, end: finish, sessionId: sessionId.current, usage };
 }
 
 export type SarvamInterview = ReturnType<typeof useSarvamInterview>;

@@ -5,6 +5,7 @@
   "scripts": {
     "build": "esbuild src/app.js --bundle --format=esm --outfile=public/app.bundle.js",
     "start": "npm run build && node server.mjs",
+    "usage": "node scripts/usage_report.mjs",
     "simulate": "esbuild scripts/simulate_candidate.mjs --bundle --platform=node --format=esm --external:react-native --outfile=data/simulate.bundle.mjs --banner:js=\"import {createRequire} from 'module';const require=createRequire(import.meta.url);\" && node data/simulate.bundle.mjs"
   },
   "dependencies": {

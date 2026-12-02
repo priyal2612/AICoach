@@ -295,6 +295,31 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/v1/interview/review/sessions:
+    get:
+      operationId: interview_review_sessions_retrieve
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
+  /api/v1/interview/review/sessions/{session_id}/proctoring-report.pdf:
+    get:
+      operationId: interview_review_sessions_proctoring_report.pdf_retrieve
+      description: The proctoring report PDF for one interview (recruiters/reviewers
+        only).
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - interview
+      responses:
+        '200':
+          description: No response body
   /api/v1/interview/sessions:
     get:
       operationId: interview_sessions_retrieve

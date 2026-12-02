@@ -12,7 +12,11 @@
             "camera_off",
             "mic_muted",
             "no_face_visible",
-            "multiple_faces"
+            "multiple_faces",
+            "looking_away",
+            "phone_visible",
+            "book_visible",
+            "another_person"
           ],
           "title": "Kind",
           "type": "string"

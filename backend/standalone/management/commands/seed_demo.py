@@ -63,6 +63,12 @@ class Command(BaseCommand):
                 p.plan = plan
                 p.save()
             self.stdout.write(f"X-User-Id: {name} (or {u.pk})  plan={plan}")
+        # a recruiter: reviews proctoring flags and downloads proctoring reports (knxt: the interview.review capability)
+        r, _ = U.objects.get_or_create(username="recruiter", defaults={"email": "recruiter@example.com"})
+        if not r.is_staff:
+            r.is_staff = True
+            r.save(update_fields=["is_staff"])
+        self.stdout.write(f"X-User-Id: recruiter (or {r.pk})  reviewer")
         # the Coach's learning-resource catalog and the Interview's MCQ bank are seeded by their own apps
         call_command("seed_coach_catalog", verbosity=0)
         call_command("seed_question_bank", verbosity=0)

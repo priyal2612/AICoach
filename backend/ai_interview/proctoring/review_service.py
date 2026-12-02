@@ -11,7 +11,7 @@ from uuid import UUID
 from django.conf import settings
 from django.utils import timezone
 
-from ai_interview.models import ProctoringEvent, ReviewFlag
+from ai_interview.models import InterviewSession, ProctoringEvent, ReviewFlag
 from ai_interview.repositories import session_for
 from platform_core.errors import NotFound
 from platform_core.security import audit
@@ -43,6 +43,31 @@ def review(reviewer: ActorRef, flag_id: UUID | str, decision: str, note: str) ->
     flag.save(update_fields=["status", "review_note", "reviewer_id", "reviewed_at", "updated_at"])
     audit.record(reviewer, "review_decision", f"ai_interview.review_flag:{flag.pk}", reason=decision)
     return flag_dict(flag)
+
+
+def proctored_sessions(reviewer: ActorRef) -> list[dict[str, Any]]:
+    """The most recent proctored interviews, for recruiters to open their reports."""
+    sessions = (InterviewSession.objects.filter(proctoring_enabled=True).exclude(started_at=None)
+                .select_related("user").order_by("-started_at")[:100])
+    audit.record(reviewer, "review_sessions", "ai_interview.proctored_sessions", reason=f"{len(sessions)} sessions")
+    out = []
+    for s in sessions:
+        flags = list(s.review_flags.values_list("status", flat=True))
+        out.append({"id": str(s.pk), "candidate": s.user.get_username(), "role": s.role, "purpose": s.purpose,
+                    "channel": s.interaction_channel, "status": s.status, "started_at": s.started_at,
+                    "ended_at": s.ended_at, "signals": s.proctoring_events.count(), "flags": len(flags),
+                    "open_flags": flags.count(ReviewFlag.Status.OPEN)})
+    return out
+
+
+def recruiter_pdf(reviewer: ActorRef, session_id: UUID | str) -> tuple[bytes, str]:
+    from ai_interview.proctoring import recruiter_report
+
+    session = InterviewSession.objects.filter(pk=session_id, proctoring_enabled=True).select_related("user").first()
+    if session is None:
+        raise NotFound()
+    audit.record(reviewer, "proctoring_report", f"ai_interview.session:{session.pk}", reason="recruiter download")
+    return recruiter_report.build(session), recruiter_report.filename(session)
 
 
 def for_candidate(actor: ActorRef, session_id: UUID | str) -> list[dict[str, Any]]:

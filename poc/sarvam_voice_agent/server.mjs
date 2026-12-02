@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openStore, serially } from "./store.mjs";
+import { callUsage } from "./pricing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.POC_PORT || 3200);
@@ -74,6 +75,62 @@ async function writeTranscript(id, transcript, startedAt) {
   const vtt = ["WEBVTT", "", ...cues.flatMap((c, i) => [String(i + 1), `${clock(c.start, true)} --> ${clock(c.end, true)}`, `<v ${c.who}>${c.who}: ${c.text}`, ""])].join("\n");
   await store.write(`transcripts/${id}.txt`, txt + "\n", "text/plain; charset=utf-8");
   await store.write(`transcripts/${id}.vtt`, vtt, "text/vtt; charset=utf-8");
+}
+
+// Proctoring (with the candidate's consent): what the browser measured live, and what checking the recording found
+// afterwards, as proctoring/<id>.json and a readable proctoring/<id>.txt with times from the start of the recording.
+const PROCTOR_LABELS = {
+  tab_hidden: "Switched to another tab or minimised the window", window_blur: "Switched to another window or app",
+  fullscreen_exit: "Left fullscreen", paste: "Pasted text", copy: "Copied text", camera_off: "Camera off",
+  mic_muted: "Microphone muted", no_face_visible: "No face visible", multiple_faces: "More than one face",
+  looking_away: "Looking away from the screen", phone_visible: "Phone in view", book_visible: "Book or notes in view",
+  another_person: "Another person in view",
+};
+const MAX_PROCTOR_EVENTS = 2000;
+const mmss = (s) => {
+  const t = Math.max(0, Math.floor(s));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
+const secs = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m ${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s` : `${Math.round(ms / 1000)}s`);
+
+async function writeProctoringReport(id, body) {
+  const t0 = Date.parse(body.started_at || "") || null;
+  const live = (Array.isArray(body.live) ? body.live : []).slice(0, MAX_PROCTOR_EVENTS)
+    .filter((e) => PROCTOR_LABELS[e.kind])
+    .map((e) => {
+      const endMs = Date.parse(e.at) || 0; // the browser reports a period when it ends
+      const startMs = endMs - (Number(e.duration_ms) || 0);
+      return { kind: e.kind, label: PROCTOR_LABELS[e.kind], at: e.at, duration_ms: Number(e.duration_ms) || 0,
+               offset_s: t0 ? Math.max(0, (startMs - t0) / 1000) : null };
+    });
+  const check = body.check && Array.isArray(body.check.findings) ? {
+    duration_s: Number(body.check.duration_s) || 0,
+    checked_s: Number(body.check.checked_s) || 0,
+    findings: body.check.findings.filter((f) => PROCTOR_LABELS[f.kind]).map((f) => ({
+      kind: f.kind, label: PROCTOR_LABELS[f.kind], start_s: Number(f.start_s) || 0, end_s: Number(f.end_s) || 0 })),
+  } : null;
+  const report = { id, started_at: body.started_at || null, generated_at: new Date().toISOString(),
+                   check_error: body.check_error ? String(body.check_error).slice(0, 300) : null, live, recording_check: check };
+  const lines = [
+    `Proctoring report (${id})`,
+    `Recording started ${body.started_at || "-"}; generated ${report.generated_at}`,
+    "Signals measured in the candidate's browser with their consent. A finding means a person should look at that",
+    "moment in the recording; it is not a verdict.",
+    "",
+    "During the interview (live)",
+    ...(live.length ? live.map((e) => `  [${e.offset_s === null ? "--:--" : mmss(e.offset_s)}] ${e.label}${e.duration_ms ? ` (${secs(e.duration_ms)})` : ""}`)
+      : ["  Nothing was detected."]),
+    "",
+    "Checking the recording afterwards",
+    ...(check ? (check.findings.length
+      ? check.findings.map((f) => `  [${mmss(f.start_s)} - ${mmss(f.end_s)}] ${f.label} (${secs((f.end_s - f.start_s) * 1000)})`)
+      : [`  Nothing found in ${mmss(check.checked_s)} of recording.`])
+      : [`  Not checked${report.check_error ? `: ${report.check_error}` : "."}`]),
+  ];
+  await store.write(`proctoring/${id}.json`, JSON.stringify(report, null, 2), "application/json");
+  await store.write(`proctoring/${id}.txt`, lines.join("\n") + "\n", "text/plain; charset=utf-8");
+  return report;
 }
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
@@ -153,11 +210,54 @@ const server = http.createServer(async (req, res) => {
       if (!body) return send(res, 404, { error: "no transcript" });
       return send(res, 200, body, txGet[2] === "vtt" ? "text/vtt; charset=utf-8" : "text/plain; charset=utf-8");
     }
+    // Proctoring: live signal batches go into the session file; the final report (live + recording check) is saved
+    // as proctoring/<id>.json and .txt.
+    const pr = url.pathname.match(/^\/api\/sessions\/([a-zA-Z0-9_-]{6,64})\/(proctoring|proctoring-report)$/);
+    if (pr && req.method === "POST") {
+      const [, id, what] = pr;
+      const body = await readJson(req);
+      if (what === "proctoring-report") return send(res, 200, await writeProctoringReport(id, body));
+      const events = (Array.isArray(body.events) ? body.events : []).filter((e) => PROCTOR_LABELS[e?.kind]);
+      const stored = await serially(sessionKey(id), async () => {
+        const s = await loadSession(id);
+        s.proctoring_events = s.proctoring_events || [];
+        const room = Math.max(0, MAX_PROCTOR_EVENTS - s.proctoring_events.length);
+        s.proctoring_events.push(...events.slice(0, room).map((e) => ({
+          kind: e.kind, at: String(e.at || new Date().toISOString()), duration_ms: Math.max(0, Number(e.duration_ms) || 0) })));
+        await saveSession(s);
+        return Math.min(room, events.length);
+      });
+      return send(res, 200, { stored });
+    }
+    const prGet = url.pathname.match(/^\/proctoring\/([a-zA-Z0-9_-]{6,64})\.(txt|json)$/);
+    if (prGet && req.method === "GET") {
+      const body = await store.read(`proctoring/${prGet[1]}.${prGet[2]}`);
+      if (!body) return send(res, 404, { error: "no proctoring report" });
+      return send(res, 200, body, prGet[2] === "txt" ? "text/plain; charset=utf-8" : "application/json");
+    }
+
     const recGet = url.pathname.match(/^\/recordings\/([a-zA-Z0-9_-]{6,64})\.webm$/);
     if (recGet && req.method === "GET") {
       const body = await store.read(`recordings/${recGet[1]}.webm`);
       if (!body) return send(res, 404, { error: "no recording" });
-      return send(res, 200, body, "video/webm");
+      // Byte ranges, so the player can seek (jumping to a proctoring finding needs it).
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+      if (range && (range[1] || range[2])) {
+        const size = body.length;
+        let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+        let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+        start = Math.max(0, start);
+        end = Math.min(end, size - 1);
+        if (start > end) {
+          res.writeHead(416, { "Content-Range": `bytes */${size}` });
+          return res.end();
+        }
+        res.writeHead(206, { "Content-Type": "video/webm", "Accept-Ranges": "bytes",
+                             "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
+        return res.end(body.subarray(start, end + 1));
+      }
+      res.writeHead(200, { "Content-Type": "video/webm", "Accept-Ranges": "bytes", "Content-Length": body.length });
+      return res.end(body);
     }
 
     // Q&A, transcript and latency saving.
@@ -189,11 +289,20 @@ const server = http.createServer(async (req, res) => {
         if (s.transcript.length) await writeTranscript(id, s.transcript, body.started_at);
         s.summary = summarize(s.latencies_ms.map((l) => l.total_wait_ms).filter(Number.isFinite));
         console.log(`[end] ${id}: ${s.turns.length} answers, wait ms`, s.summary);
+        // Cost log: on the session, and one line per call in usage/usage.jsonl (npm run usage reads it).
+        s.connected_at = body.connected_at || null;
+        s.usage = callUsage(env, { connectedAt: body.connected_at, endedAt: body.ended_at || s.ended_at,
+                                   transcript: s.transcript, turns: s.turns.length });
+        const line = { at: s.ended_at, session: id, interaction_id: s.interaction_id, ...s.usage };
+        delete line.note;
+        await store.append("usage/usage.jsonl", JSON.stringify(line) + "\n", "application/x-ndjson");
+        console.log(`[cost] ${id}: ${s.usage.call_seconds}s -> ${s.usage.billed_minutes} min x Rs ${s.usage.rate_inr_per_min} `
+          + `(${s.usage.plan}) = Rs ${s.usage.cost_inr.toFixed(2)} ($${s.usage.cost_usd.toFixed(4)}), excl. GST`);
       }
       await saveSession(s);
-      return s.turns.length;
+      return { turns: s.turns.length, usage: s.usage || null };
       });
-      return send(res, 200, { ok: true, turns });
+      return send(res, 200, { ok: true, ...turns });
     }
 
     // The interview UI lives in the web app (same look as AI Interview); the plain test page stays at /basic.

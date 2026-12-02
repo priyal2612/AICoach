@@ -114,6 +114,33 @@ export type Flag = { id: string; session_id: string; rule: string; summary: stri
 
 const S = (id: string) => `interview/sessions/${id}`;
 
+/** One proctored interview in the recruiter's list. */
+export type ProctoredSession = {
+  id: string; candidate: string; role: string; purpose: string; channel: string; status: string;
+  started_at: string; ended_at: string | null; signals: number; flags: number; open_flags: number;
+};
+
+// Standalone: recruiter pages sign in as the seeded "recruiter" (staff). knxt: the signed-in reviewer.
+const RECRUITER = "recruiter";
+
+export const reviewApi = {
+  sessions: () => api<ProctoredSession[]>("interview/review/sessions", { as: RECRUITER }),
+  flags: () => api<Flag[]>("interview/review/flags", { as: RECRUITER }),
+  decide: (flagId: string, decision: "dismissed" | "upheld", note: string) =>
+    api<Flag>(`interview/review/flags/${flagId}`, { method: "POST", body: { decision, note }, as: RECRUITER }),
+  /** The proctoring report PDF, saved through the browser (the request needs the sign-in header, so no plain link). */
+  async downloadReport(sessionId: string) {
+    const res = await rawFetch(`interview/review/sessions/${sessionId}/proctoring-report.pdf`, { accept: "application/pdf, */*", as: RECRUITER });
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "proctoring-report.pdf";
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+};
+
 export const interviewApi = {
   list: () => api<Session[]>("interview/sessions"),
   create: (config: InterviewConfig, consents: string[]) =>

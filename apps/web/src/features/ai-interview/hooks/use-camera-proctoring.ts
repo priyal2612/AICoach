@@ -5,25 +5,57 @@
 // * camera_off      - periods with no working camera (none at the start, track ended or muted), with their length;
 // * mic_muted       - periods with the microphone track muted or ended;
 // * no_face_visible - periods of 3 s or more with no face in frame;
-// * multiple_faces  - stretches of 2 s or more with more than one face in frame.
+// * multiple_faces  - stretches of 2 s or more with more than one face in frame;
+// * looking_away    - stretches of 5 s or more with the head turned or tilted well away from where the candidate
+//                     normally faces (their own baseline, so an off-centre camera is fine), or the eyes off-screen;
+// * phone_visible   - a phone in frame for 2 s or more;
+// * book_visible    - a book in frame for 4 s or more;
+// * another_person  - a second person (a body, not only a face) in frame for 2 s or more.
 //
-// Faces are counted, never recognised or judged (proctoring/policies.py). The counter is the browser's built-in
-// FaceDetector where it exists; FACE_DETECTORS is the place to add another (for example MediaPipe) - until then,
-// a browser without one reports "unavailable" and no face signals are sent.
+// Detection is MediaPipe in this browser (vision.ts). Where it can't load, the browser's built-in FaceDetector
+// counts faces (no head pose, gaze or objects); with neither, the page says the check is unavailable.
+// Faces are counted and their direction measured, never recognised or judged (proctoring/policies.py).
+//
+// While a period is open the candidate sees a short warning (`alerts`), so they can fix it straight away.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Proctoring } from "./use-proctoring";
+import { loadVision, type FaceFrame, type ObjectFrame } from "./vision";
 
-const CHECK_EVERY_MS = 2000;
-const NO_FACE_MIN_MS = 3000;
-const MANY_FACES_MIN_MS = 2000;
+const CHECK_EVERY_MS = 1000;
+const MAX_FAILURES = 5; // frames in a row that fail before retrying on the CPU / giving up
+export const MIN_MS = {
+  no_face_visible: 3000,
+  multiple_faces: 2000,
+  looking_away: 5000,
+  phone_visible: 2000,
+  book_visible: 4000,
+  another_person: 2000,
+} as const;
+export type Watched = keyof typeof MIN_MS;
 
-export type FaceCheck = "off" | "starting" | "on" | "unavailable";
-type CountFaces = (video: HTMLVideoElement) => Promise<number>;
+/** What the candidate is told while a period is open. */
+export const ALERTS: Record<Watched, string> = {
+  no_face_visible: "We can't see your face - please stay in front of the camera.",
+  multiple_faces: "More than one face is in view.",
+  looking_away: "Please look at the screen.",
+  phone_visible: "A phone is in view - please put it away.",
+  book_visible: "A book or notes are in view.",
+  another_person: "Someone else seems to be in the room.",
+};
+
+// head turned or tilted this far from the candidate's own baseline counts as looking away
+const MAX_YAW = 30;
+const MAX_PITCH = 22;
+const BASELINE_FRAMES = 8;
+
+/** basic = only face counting (the browser's FaceDetector); on = MediaPipe (faces, direction, objects). */
+export type FaceCheck = "off" | "starting" | "on" | "basic" | "unavailable";
+export type CameraProctoring = { status: FaceCheck; alerts: string[] };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type FaceDetectorCtor = new (options: { fastMode?: boolean; maxDetectedFaces?: number }) => { detect: (image: any) => Promise<unknown[]> };
 
-async function nativeDetector(): Promise<CountFaces | null> {
+async function nativeFaceCounter(): Promise<((video: HTMLVideoElement) => Promise<number>) | null> {
   const Ctor = (globalThis as unknown as { FaceDetector?: FaceDetectorCtor }).FaceDetector;
   if (!Ctor) return null;
   try {
@@ -34,11 +66,8 @@ async function nativeDetector(): Promise<CountFaces | null> {
   }
 }
 
-/** Tried in order; the first that is available counts faces. */
-export const FACE_DETECTORS: (() => Promise<CountFaces | null>)[] = [nativeDetector];
-
 /** A start/stop timer for one kind of period: `open()` when it starts, `close()` reports it if long enough. */
-function period(report: Proctoring["report"], kind: string, minMs = 0) {
+export function period(report: Proctoring["report"], kind: string, minMs = 0) {
   let since = 0;
   return {
     open: () => { if (!since) since = Date.now(); },
@@ -48,7 +77,27 @@ function period(report: Proctoring["report"], kind: string, minMs = 0) {
       since = 0;
       if (ms >= minMs) report(kind, ms);
     },
-    get active() { return since > 0; },
+    /** open long enough to count (and to warn about) */
+    get due() { return since > 0 && Date.now() - since >= minMs; },
+  };
+}
+
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+/** Decides "looking away" against the candidate's own usual head position, learnt from the first few frames. */
+export function gazeJudge() {
+  const yaws: number[] = [];
+  const pitches: number[] = [];
+  return (f: FaceFrame): boolean => {
+    if (f.faces !== 1 || f.yaw === null || f.pitch === null) return false;
+    if (yaws.length < BASELINE_FRAMES) {
+      if (!f.eyesAway && Math.abs(f.yaw) < MAX_YAW && Math.abs(f.pitch) < MAX_PITCH) {
+        yaws.push(f.yaw);
+        pitches.push(f.pitch);
+      }
+      return f.eyesAway || Math.abs(f.yaw) > MAX_YAW + 5 || Math.abs(f.pitch) > MAX_PITCH + 5;
+    }
+    return f.eyesAway || Math.abs(f.yaw - median(yaws)) > MAX_YAW || Math.abs(f.pitch - median(pitches)) > MAX_PITCH;
   };
 }
 
@@ -60,8 +109,9 @@ type Options = {
   video: RefObject<HTMLVideoElement | null>;
 };
 
-export function useCameraProctoring({ proctoring, enabled, stream, hasCamera, video }: Options): FaceCheck {
-  const [faceCheck, setFaceCheck] = useState<FaceCheck>("off");
+export function useCameraProctoring({ proctoring, enabled, stream, hasCamera, video }: Options): CameraProctoring {
+  const [status, setStatus] = useState<FaceCheck>("off");
+  const [alerts, setAlerts] = useState<string[]>([]);
   const cameraOn = useRef(false);
 
   // camera and microphone: track state -> timed periods
@@ -99,42 +149,107 @@ export function useCameraProctoring({ proctoring, enabled, stream, hasCamera, vi
     };
   }, [enabled, stream, hasCamera, proctoring]);
 
-  // faces: count every few seconds while the camera works
+  // what is in frame: checked every second while the camera works
   useEffect(() => {
     if (!enabled || !stream || !hasCamera) {
-      setFaceCheck("off");
+      setStatus("off");
+      setAlerts([]);
       return;
     }
     const { report, flush } = proctoring;
-    const noFace = period(report, "no_face_visible", NO_FACE_MIN_MS);
-    const manyFaces = period(report, "multiple_faces", MANY_FACES_MIN_MS);
+    const open = Object.fromEntries(
+      (Object.keys(MIN_MS) as Watched[]).map((k) => [k, period(report, k, MIN_MS[k])]),
+    ) as Record<Watched, ReturnType<typeof period>>;
+    const set = (k: Watched, on: boolean) => (on ? open[k].open() : open[k].close());
+    const closeAll = () => (Object.keys(open) as Watched[]).forEach((k) => open[k].close());
+    const lookingAway = gazeJudge();
     let stopped = false;
     let timer = 0;
-    setFaceCheck("starting");
+    let shown = "";
+    let close: () => void = () => {};
+    setStatus("starting");
+
+    const showAlerts = () => {
+      const now = (Object.keys(open) as Watched[]).filter((k) => open[k].due).map((k) => ALERTS[k]);
+      const key = now.join("|");
+      if (key !== shown) {
+        shown = key;
+        setAlerts(now);
+      }
+    };
+
     (async () => {
-      let count: CountFaces | null = null;
-      for (const make of FACE_DETECTORS) if (!count) count = await make();
-      if (stopped) return;
-      if (!count) {
-        setFaceCheck("unavailable");
+      let vision = await loadVision();
+      const native = vision ? null : await nativeFaceCounter();
+      if (stopped) {
+        vision?.close();
         return;
       }
-      setFaceCheck("on");
+      if (!vision && !native) {
+        setStatus("unavailable");
+        return;
+      }
+      setStatus(vision ? "on" : "basic");
+      if (vision) close = vision.close;
+      let lastAt = 0;
+      let failures = 0; // frames in a row that couldn't be checked
+      // Every frame failing used to be swallowed, so the badge said "on" while nothing was checked. A GPU model can
+      // load and still fail on each frame (some Windows GPUs): retry once on the CPU, else say the checks are off.
+      const recover = async (): Promise<boolean> => {
+        if (vision?.delegate === "GPU") {
+          vision.close();
+          close = () => {};
+          vision = await loadVision("CPU");
+          if (stopped) {
+            vision?.close();
+            return false;
+          }
+          if (vision) {
+            close = vision.close;
+            lastAt = 0;
+            return true;
+          }
+        }
+        closeAll();
+        setStatus("unavailable");
+        return false;
+      };
       const tick = async () => {
-        const v = video.current;
         if (stopped) return;
+        const v = video.current;
         if (v && v.readyState >= 2 && cameraOn.current) {
           try {
-            const n = await count!(v);
-            if (n === 0) noFace.open(); else noFace.close();
-            if (n >= 2) manyFaces.open(); else manyFaces.close();
-          } catch {
-            /* a frame that couldn't be read: skip it */
+            const at = Math.max(performance.now(), lastAt + 1); // MediaPipe wants increasing timestamps
+            lastAt = at;
+            let faces: FaceFrame | null = null;
+            if (vision) faces = vision.faces(v, at);
+            else if (native) faces = { faces: await native(v), yaw: null, pitch: null, eyesAway: false };
+            if (faces) {
+              set("no_face_visible", faces.faces === 0);
+              set("multiple_faces", faces.faces >= 2);
+              set("looking_away", lookingAway(faces));
+            }
+            if (vision?.objects) { // every check: it runs in a worker, so it costs the page nothing
+              const o: ObjectFrame = await vision.objects(v, at); // in a worker: the page keeps running meanwhile
+              if (stopped) return;
+              set("phone_visible", o.phones > 0);
+              set("book_visible", o.books > 0);
+              set("another_person", o.people >= 2);
+            }
+            failures = 0;
+          } catch (e) {
+            // a frame that couldn't be read: skip it, unless it keeps happening
+            failures += 1;
+            if (failures === 1) console.warn("[proctoring] camera check failed on a frame", e);
+            if (failures >= MAX_FAILURES) {
+              failures = 0;
+              if (!(await recover())) return;
+            }
           }
         } else {
-          noFace.close(); // camera off is reported as camera_off, not as "no face"
-          manyFaces.close();
+          closeAll(); // camera off is reported as camera_off, not as "no face"
         }
+        showAlerts();
         if (!stopped) timer = window.setTimeout(tick, CHECK_EVERY_MS);
       };
       void tick();
@@ -142,11 +257,12 @@ export function useCameraProctoring({ proctoring, enabled, stream, hasCamera, vi
     return () => {
       stopped = true;
       window.clearTimeout(timer);
-      noFace.close();
-      manyFaces.close();
+      closeAll();
+      close();
+      setAlerts([]);
       flush(true);
     };
   }, [enabled, stream, hasCamera, proctoring, video]);
 
-  return faceCheck;
+  return { status, alerts };
 }

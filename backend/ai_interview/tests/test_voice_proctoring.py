@@ -301,6 +301,89 @@ class ProctoringReportTests(VoiceTestCase):
         self.assertIsNone(self.finish(s["id"])["proctoring"])
 
 
+class CameraProctoringTests(VoiceTestCase):
+    """Proctoring for any video interview, the browser's camera checks, and the recruiter's PDF report."""
+
+    proctored = ProctoringTests.proctored
+    timed = ProctoringReportTests.timed
+    finish = ProctoringReportTests.finish
+
+    def create(self, **config):
+        body = {"config": {"role": "Backend Developer", **config}, "consents": ["ai_processing", "proctoring"]}
+        return self.post("interview/sessions", body, HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
+
+    def recruiter(self):
+        self.ravi.is_staff = True
+        self.ravi.save()
+        return self.client_for(self.ravi)
+
+    def test_any_video_interview_can_be_proctored_but_not_voice_or_typed(self):
+        self.assertEqual(self.create(interaction_channel="video", purpose="practice", proctoring_enabled=True)
+                         .status_code, 201)
+        self.assertEqual(self.create(interaction_channel="voice", purpose="assessment", proctoring_enabled=True)
+                         .status_code, 400)
+        self.assertEqual(self.create(assessment_mode="mcq", purpose="practice", proctoring_enabled=True)
+                         .status_code, 400)  # MCQ tests: assessments only, as before
+
+    def test_a_phone_in_view_is_flagged_once_seen(self):
+        s = self.proctored()
+        self.assertEqual(self.timed(s["id"], "phone_visible", 2_500), {"stored": 1, "flags": 1})
+
+    def test_a_bookshelf_behind_the_candidate_is_not_flagged_but_books_coming_and_going_are(self):
+        s = self.proctored()
+        self.assertEqual(self.timed(s["id"], "book_visible", 600_000)["flags"], 0)
+        self.assertEqual(self.timed(s["id"], "book_visible", 5_000)["flags"], 1)
+
+    def test_looking_away_now_and_then_is_recorded_not_flagged(self):
+        s = self.proctored()
+        for _ in range(3):
+            self.timed(s["id"], "looking_away", 6_000)
+        report = self.finish(s["id"])
+        p = report["proctoring"]
+        self.assertEqual(p["flags"], [])
+        away = next(x for x in p["signals"] if x["kind"] == "looking_away")
+        self.assertEqual((away["count"], away["total_ms"], away["label"]), (3, 18_000, "Looked away from the screen"))
+
+    def test_long_looking_away_and_a_second_person_are_flagged(self):
+        s = self.proctored()
+        self.timed(s["id"], "looking_away", 95_000)
+        self.timed(s["id"], "another_person", 3_000)
+        self.timed(s["id"], "multiple_faces", 2_000)
+        report = self.finish(s["id"])
+        self.assertEqual({f["rule"] for f in report["proctoring"]["flags"]}, {"looking_away", "another_person"})
+
+    def test_camera_signals_are_ignored_outside_video(self):
+        sid = self.session(assessment_mode="mcq", purpose="assessment", proctoring_enabled=True,
+                           consents=("ai_processing", "proctoring"))["id"]
+        self.assertEqual(self.timed(sid, "phone_visible", 3_000)["stored"], 0)
+
+    def test_the_recruiter_downloads_a_pdf_report_and_it_is_audited(self):
+        s = self.proctored()
+        self.timed(s["id"], "phone_visible", 3_000)
+        self.timed(s["id"], "window_blur", 8_000)
+        self.finish(s["id"])
+        url = f"/api/v1/interview/review/sessions/{s['id']}/proctoring-report.pdf"
+        self.assertEqual(self.c.get(url).status_code, 403)  # the candidate (or anyone not a reviewer)
+        r = self.recruiter().get(url)
+        self.assertEqual((r.status_code, r["Content-Type"]), (200, "application/pdf"))
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        self.assertIn("attachment;", r["Content-Disposition"])
+        self.assertIn("proctoring_report", set(AccessAudit.objects.values_list("action", flat=True)))
+
+    def test_the_recruiter_lists_proctored_interviews_only(self):
+        s = self.proctored()
+        self.session(interaction_channel="video", purpose="practice")  # not proctored
+        self.timed(s["id"], "phone_visible", 3_000)
+        rows = self.recruiter().get("/api/v1/interview/review/sessions").json()
+        self.assertEqual([(r["id"], r["flags"], r["open_flags"]) for r in rows], [(s["id"], 1, 1)])
+        self.assertEqual(self.c.get("/api/v1/interview/review/sessions").status_code, 403)
+
+    def test_no_report_for_an_interview_that_was_not_proctored(self):
+        s = self.session(interaction_channel="video", purpose="practice")
+        url = f"/api/v1/interview/review/sessions/{s['id']}/proctoring-report.pdf"
+        self.assertEqual(self.recruiter().get(url).status_code, 404)
+
+
 class StreamingVoiceTests(VoiceTestCase):
     def test_the_question_streams_as_raw_audio_pieces(self):
         from unittest import mock

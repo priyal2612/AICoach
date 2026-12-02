@@ -21,7 +21,10 @@ export type Proctoring = {
   flush: (keepalive?: boolean) => void;
 };
 
-export function useProctoring(sessionId: string, enabled: boolean): Proctoring {
+/** Where batches go; default: this interview session's proctoring endpoint. Keep it stable (useCallback). */
+export type SendSignals = (batch: ProctoringSignal[], keepalive: boolean) => Promise<unknown>;
+
+export function useProctoring(sessionId: string, enabled: boolean, send?: SendSignals): Proctoring {
   const queue = useRef<ProctoringSignal[]>([]);
 
   const report = useCallback((kind: string, duration_ms = 0) => {
@@ -32,11 +35,11 @@ export function useProctoring(sessionId: string, enabled: boolean): Proctoring {
   const flush = useCallback((keepalive = false) => {
     while (queue.current.length) {
       const batch = queue.current.splice(0, MAX_BATCH);
-      interviewApi.proctoringEvents(sessionId, batch, keepalive).catch(() => {
+      (send ? send(batch, keepalive) : interviewApi.proctoringEvents(sessionId, batch, keepalive)).catch(() => {
         if (!keepalive) queue.current.unshift(...batch); // retried with the next batch
       });
     }
-  }, [sessionId]);
+  }, [sessionId, send]);
 
   useEffect(() => {
     if (!enabled) return;

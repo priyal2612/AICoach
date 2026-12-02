@@ -30,11 +30,12 @@ export function newKey(): string {
 }
 
 // `form` sends multipart (audio answers, recording pieces) instead of a JSON body. `keepalive` lets a small request
-// finish after the page navigates or closes (the last proctoring batch).
-type Options = { method?: string; body?: unknown; form?: FormData; idempotencyKey?: string; accept?: string; keepalive?: boolean };
+// finish after the page navigates or closes (the last proctoring batch). `as` signs the request in as another
+// standalone user (the recruiter pages use the seeded "recruiter"); knxt has real sign-in instead.
+type Options = { method?: string; body?: unknown; form?: FormData; idempotencyKey?: string; accept?: string; keepalive?: boolean; as?: string };
 
-export async function rawFetch(path: string, { method = "GET", body, form, idempotencyKey, accept = "application/json", keepalive }: Options = {}): Promise<Response> {
-  const headers: Record<string, string> = { Accept: accept, "X-User-Id": currentUser() };
+export async function rawFetch(path: string, { method = "GET", body, form, idempotencyKey, accept = "application/json", keepalive, as }: Options = {}): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept, "X-User-Id": as ?? currentUser() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   let res: Response;

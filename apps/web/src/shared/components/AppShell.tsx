@@ -22,6 +22,7 @@ const NAV: { group: string; href: string; label: string; icon: string; exact?: b
   { group: "AI Coach", href: "/coach/qna", label: "Interview Q&A", icon: "qna" },
   { group: "AI Coach", href: "/coach/resume", label: "Resume", icon: "resume" },
   { group: "AI Interview", href: "/interview", label: "Interviews", icon: "interview", exact: true },
+  { group: "AI Interview", href: "/interview/review", label: "Proctoring reviews", icon: "resume" },
   { group: "AI Interview", href: "/poc/sarvam-interview", label: "Sarvam agent (POC)", icon: "interview" },
 ];
 

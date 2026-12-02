@@ -61,6 +61,20 @@ npm start          # builds public/app.bundle.js, serves the API on :3200 (/ red
 Or the `sarvam-va-poc` entry in `.claude/launch.json`. Open the page, press **Start interview**, allow the
 microphone, talk. Say you want to end, or press **End interview**.
 
+## What it costs
+
+When an interview ends the server works out the call's cost ([pricing.mjs](pricing.mjs)): Sarvam Voice Agents
+bills one end-to-end rate per agent minute (payg ₹3.50, pro ₹3.25, growth ₹3.15, business ₹3.00, by `SARVAM_PLAN`),
+each call rounded up to whole minutes, from when the call connects; excluding GST. No telephony is added (the POC
+calls from the browser). It is saved as `usage` in `sessions/<id>.json`, appended to `usage/usage.jsonl`, printed as a
+`[cost]` line in the server log, and shown on the finished page.
+
+```
+npm run usage                       # today, per call
+npm run usage -- --days 30 --by day # per day
+npm run usage -- --session va_xxx   # one interview
+```
+
 ## What it records
 
 `data/sessions/<id>.json`:

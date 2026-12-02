@@ -1,9 +1,14 @@
 "use client";
 // POC page: the same interview room as the AI Interview's voice/video interview, but the interviewer is a Sarvam
 // Voice Agent. Clearly marked as a POC; it doesn't create an interview session or touch the real flow.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ProctoringSignal } from "@/features/ai-interview/api/interview-api";
+import { analyzeRecording, clock, type RecordingCheck } from "@/features/ai-interview/hooks/analyze-recording";
+import { useCameraProctoring } from "@/features/ai-interview/hooks/use-camera-proctoring";
+import { useProctoring, type Proctoring, type SendSignals } from "@/features/ai-interview/hooks/use-proctoring";
 import { StateIndicator } from "@/features/ai-interview/live/LiveRoom";
 import type { RecordingStatus } from "@/features/ai-interview/hooks/use-recording";
+import { Alerts, FaceCheckBadge } from "@/features/ai-interview/video/VideoRoom";
 import { usePocRecording, type RecordingQuality } from "./use-poc-recording";
 import { DocumentUpload } from "@/features/ai-interview/setup/DocumentUpload";
 import { Badge, Button, Card, ErrorNote, Field, Input, PageHead, Select, TextArea } from "@/shared/components/ui";
@@ -30,7 +35,7 @@ function Caption({ text, progress }: { text: string; progress: number }) {
 }
 
 // Video only. The agent's own prompt decides the interview; these are the variables it is sent.
-const SETUP: Omit<PocSetup, "record"> = {
+const SETUP: Omit<PocSetup, "record" | "proctor"> = {
   kind: "recruiter", company: "", role: "", seniority: "mid", resume: "", jobDescription: "", questions: [], withCamera: true,
 };
 
@@ -40,8 +45,9 @@ const KINDS: [InterviewKind, string][] = [
 ];
 
 function Setup({ onStart }: { onStart: (s: PocSetup) => void }) {
-  const [s, setS] = useState<PocSetup>({ ...SETUP, record: false });
+  const [s, setS] = useState<PocSetup>({ ...SETUP, record: false, proctor: false });
   const [agreed, setAgreed] = useState(false);
+  const [proctorAgreed, setProctorAgreed] = useState(false);
   const [questionsText, setQuestionsText] = useState("");
   const [sheetName, setSheetName] = useState("");
   const [resumeName, setResumeName] = useState("");
@@ -108,11 +114,30 @@ function Setup({ onStart }: { onStart: (s: PocSetup) => void }) {
 
       <div className="space-y-2 text-sm">
         <label className="flex gap-2">
-          <input type="checkbox" checked={s.record} onChange={(e) => { setS({ ...s, record: e.target.checked }); setAgreed(false); }} /> Record it
+          {/* switching recording off also switches proctoring off: the recording is checked afterwards */}
+          <input type="checkbox" checked={s.record} onChange={(e) => {
+            setS({ ...s, record: e.target.checked, proctor: e.target.checked && s.proctor });
+            setAgreed(false);
+          }} /> Record it
+        </label>
+        <label className="flex gap-2">
+          <input type="checkbox" checked={s.proctor} onChange={(e) => {
+            setS({ ...s, proctor: e.target.checked, record: e.target.checked || s.record });
+            setProctorAgreed(false);
+            if (e.target.checked && !s.record) setAgreed(false);
+          }} /> Proctored <span className="text-slate-500">(checks the camera live, and the recording afterwards - turns recording on)</span>
         </label>
         {s.record && (
           <label className="ml-6 flex gap-2 text-slate-600">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I agree to this interview being recorded (camera, my voice and the interviewer), saved in the POC data folder on this computer.
+          </label>
+        )}
+        {s.proctor && (
+          <label className="ml-6 flex gap-2 text-slate-600">
+            <input type="checkbox" checked={proctorAgreed} onChange={(e) => setProctorAgreed(e.target.checked)} /> I agree to this interview being
+            proctored: my browser checks the camera (face in view, looking away, a phone, book or another person) and
+            notes tab switches and paste, live and in the recording afterwards. The results are saved with timestamps
+            for a person to review; they are not a verdict.
           </label>
         )}
       </div>
@@ -122,7 +147,7 @@ function Setup({ onStart }: { onStart: (s: PocSetup) => void }) {
           : "Mock video interview - practise as you would in the real one; say you want to stop, or press End, whenever you like."}{" "}
         You'll need a microphone and a camera.
       </p>
-      <Button disabled={s.record && !agreed} onClick={start}>Start</Button>
+      <Button disabled={(s.record && !agreed) || (s.proctor && !proctorAgreed)} onClick={start}>Start</Button>
     </Card>
   );
 }
@@ -138,12 +163,16 @@ function RecMark() {
   );
 }
 
-function Room({ v, withCamera, recording }: { v: SarvamInterview; withCamera: boolean; recording: RecordingStatus }) {
+type RoomProps = { v: SarvamInterview; withCamera: boolean; recording: RecordingStatus; proctor: boolean; proctoring: Proctoring };
+
+function Room({ v, withCamera, recording, proctor, proctoring }: RoomProps) {
   const preview = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (preview.current) preview.current.srcObject = v.hasCamera ? v.stream : null;
   }, [v.stream, v.hasCamera]);
   const live = !["idle", "starting", "done"].includes(v.state);
+  // the same in-browser camera checks as the AI Interview's video room
+  const camera = useCameraProctoring({ proctoring, enabled: proctor && withCamera, stream: v.stream, hasCamera: v.hasCamera, video: preview });
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
@@ -156,9 +185,16 @@ function Room({ v, withCamera, recording }: { v: SarvamInterview; withCamera: bo
             </p>
           )}
           {recording === "recording" && <RecMark />}
+          {proctor && <Alerts alerts={camera.alerts} />}
         </div>
       )}
-      {recording === "failed" && <div className="flex justify-center"><Badge tone="amber">recording stopped (upload failed)</Badge></div>}
+      {(recording === "failed" || proctor) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {recording === "failed" && <Badge tone="amber">recording stopped (upload failed)</Badge>}
+          {proctor && <Badge tone="amber">proctored (you agreed)</Badge>}
+          {proctor && <FaceCheckBadge status={camera.status} />}
+        </div>
+      )}
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <StateIndicator state={v.state} />
@@ -200,9 +236,141 @@ function Room({ v, withCamera, recording }: { v: SarvamInterview; withCamera: bo
   );
 }
 
-function Finished({ v, recording, quality }: { v: SarvamInterview; recording: RecordingStatus; quality: RecordingQuality }) {
+const LIVE_LABELS: Record<string, string> = {
+  tab_hidden: "Switched to another tab or minimised the window", window_blur: "Switched to another window or app",
+  fullscreen_exit: "Left fullscreen", paste: "Pasted text", copy: "Copied text", camera_off: "Camera off",
+  mic_muted: "Microphone muted", no_face_visible: "No face visible", multiple_faces: "More than one face",
+  looking_away: "Looking away from the screen", phone_visible: "Phone in view", book_visible: "Book or notes in view",
+  another_person: "Another person in view",
+};
+const POC_API = "/poc-api/sarvam";
+
+function Jump({ s, seek }: { s: number; seek: (s: number) => void }) {
+  return (
+    <button type="button" className="font-mono text-indigo-700 underline tabular-nums" onClick={() => seek(s)} title="Play the recording from here">
+      {clock(s)}
+    </button>
+  );
+}
+
+type CheckState = { phase: "waiting" | "checking" | "done" | "failed"; progress: number; result?: RecordingCheck; error?: string };
+
+// What proctoring caught live, then the recording checked second by second; every time is a link into the video.
+function ProctoringCard({ sessionId, live, startedAt, recording, seek }: {
+  sessionId: string; live: ProctoringSignal[]; startedAt: number | null; recording: RecordingStatus; seek: (s: number) => void;
+}) {
+  const [check, setCheck] = useState<CheckState>({ phase: "waiting", progress: 0 });
+  const liveRef = useRef(live);
+  liveRef.current = live;
+
+  // Runs once the last piece is saved. No "already ran" guard: React's dev mode mounts, unmounts (aborting the check)
+  // and mounts again, and a guard left the check aborted for good, stuck at "Checking 0%". Once stopped or failed,
+  // `recording` doesn't change again, so this only re-runs on such a remount.
+  useEffect(() => {
+    if (recording !== "stopped" && recording !== "failed") return; // wait for the last piece
+    const abort = new AbortController();
+    const save = (body: object) => fetch(`${POC_API}/api/sessions/${sessionId}/proctoring-report`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ started_at: startedAt ? new Date(startedAt).toISOString() : null, live: liveRef.current, ...body }),
+    }).catch(() => undefined);
+    setCheck({ phase: "checking", progress: 0 });
+    analyzeRecording(`${POC_API}/recordings/${sessionId}.webm`, (done, total) => {
+      setCheck((c) => ({ ...c, progress: total ? done / total : 0 }));
+    }, abort.signal)
+      .then(async (result) => {
+        if (abort.signal.aborted) return;
+        await save({ check: result });
+        setCheck({ phase: "done", progress: 1, result });
+      })
+      .catch(async (e: unknown) => {
+        if (abort.signal.aborted) return;
+        const error = e instanceof Error ? e.message : "The recording couldn't be checked.";
+        await save({ check_error: error });
+        setCheck({ phase: "failed", progress: 0, error });
+      });
+    return () => abort.abort();
+  }, [recording, sessionId, startedAt]);
+
+  // a live signal is reported when its period ends: its start is `at` minus its length
+  const offset = (e: ProctoringSignal) => (startedAt ? Math.max(0, (Date.parse(e.at) - e.duration_ms - startedAt) / 1000) : null);
+  const findings = check.result?.findings ?? [];
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Proctoring</h2>
+        {check.phase === "done" && (
+          <div className="flex gap-3 text-sm">
+            <a className="underline" href={`${POC_API}/proctoring/${sessionId}.txt`} download>Download report (.txt)</a>
+            <a className="underline" href={`${POC_API}/proctoring/${sessionId}.json`} download>.json</a>
+          </div>
+        )}
+      </div>
+
+      <h3 className="mb-1 text-sm font-medium text-slate-700">During the interview (live)</h3>
+      {live.length === 0 ? <p className="mb-4 text-sm text-slate-500">Nothing was detected.</p> : (
+        <ul className="mb-4 space-y-1 text-sm">
+          {live.map((e, i) => {
+            const at = offset(e);
+            return (
+              <li key={i} className="flex gap-3">
+                {at === null ? <span className="font-mono text-slate-400">--:--</span> : <Jump s={at} seek={seek} />}
+                <span>{LIVE_LABELS[e.kind] ?? e.kind}</span>
+                {e.duration_ms > 0 && <span className="text-slate-500">{Math.round(e.duration_ms / 1000)} s</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <h3 className="mb-1 text-sm font-medium text-slate-700">Checking the recording</h3>
+      {check.phase === "waiting" && <p className="text-sm text-slate-500">Waiting for the recording to finish saving…</p>}
+      {check.phase === "checking" && (
+        <div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+            <div className="h-full bg-indigo-500 transition-all" style={{ width: `${Math.round(check.progress * 100)}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-slate-500">Checking every second of the recording in this browser ({Math.round(check.progress * 100)}%) - keep this tab open.</p>
+        </div>
+      )}
+      {check.phase === "failed" && <p className="text-sm text-amber-800">Couldn&apos;t check the recording: {check.error}</p>}
+      {check.phase === "done" && (findings.length === 0 ? (
+        <p className="text-sm text-slate-600">Nothing found in {clock(check.result?.checked_s ?? 0)} of recording.</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {findings.map((f, i) => (
+            <li key={i} className="flex flex-wrap gap-3">
+              <span><Jump s={f.start_s} seek={seek} /> - <span className="font-mono tabular-nums">{clock(f.end_s)}</span></span>
+              <span>{f.label}</span>
+              <span className="text-slate-500">{Math.round(f.end_s - f.start_s)} s</span>
+            </li>
+          ))}
+        </ul>
+      ))}
+      <p className="mt-3 text-xs text-slate-500">
+        Measured in this browser, with consent. Each item is a moment for a person to look at in the recording, not a verdict.
+        Saved to <code>poc/sarvam_voice_agent/data/proctoring/{sessionId}.txt</code> (and <code>.json</code>).
+      </p>
+    </Card>
+  );
+}
+
+type FinishedProps = {
+  v: SarvamInterview; recording: RecordingStatus; quality: RecordingQuality;
+  proctor: boolean; live: ProctoringSignal[]; startedAt: number | null;
+};
+
+function Finished({ v, recording, quality, proctor, live, startedAt }: FinishedProps) {
   const s = [...v.waits].sort((a, b) => a - b);
   const median = s.length ? s[Math.floor(s.length / 2)] : null;
+  const player = useRef<HTMLVideoElement>(null);
+  const seek = useCallback((t: number) => {
+    const el = player.current;
+    if (!el) return;
+    el.currentTime = t;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    void el.play().catch(() => undefined);
+  }, []);
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Card>
@@ -219,7 +387,7 @@ function Finished({ v, recording, quality }: { v: SarvamInterview; recording: Re
           {recording === "failed" ? (
             <p className="text-sm text-amber-800">The recording stopped early (an upload failed); what arrived is kept.</p>
           ) : null}
-          <video controls preload="metadata" className="w-full rounded-lg bg-black" src={`/poc-api/sarvam/recordings/${v.sessionId}.webm`}>
+          <video ref={player} controls preload="metadata" className="w-full rounded-lg bg-black" src={`/poc-api/sarvam/recordings/${v.sessionId}.webm`}>
             {v.transcript.length > 0 && (
               <track kind="captions" srcLang="en" label="Transcript" default src={`/poc-api/sarvam/transcripts/${v.sessionId}.vtt`} />
             )}
@@ -228,6 +396,20 @@ function Finished({ v, recording, quality }: { v: SarvamInterview; recording: Re
             Saved to <code>poc/sarvam_voice_agent/data/recordings/{v.sessionId}.webm</code> (your camera, your voice and the interviewer){quality ? `, ${quality.width}×${quality.height} at ${quality.fps} fps, ${quality.mbps} Mbps` : ""}.{" "}
             <a className="underline" href={`/poc-api/sarvam/recordings/${v.sessionId}.webm`} download>Download</a>
           </p>
+        </Card>
+      )}
+      {proctor && <ProctoringCard sessionId={v.sessionId} live={live} startedAt={startedAt} recording={recording} seek={seek} />}
+      {v.usage && (
+        <Card>
+          <h2 className="mb-2 font-semibold">Cost of this call (Sarvam Voice Agents)</h2>
+          {v.usage.connected ? (
+            <p className="text-sm text-slate-700">
+              <strong>₹{v.usage.cost_inr.toFixed(2)}</strong> <span className="text-slate-500">(${v.usage.cost_usd.toFixed(4)})</span>
+              {" "}- {clock(v.usage.call_seconds)} connected, billed as {v.usage.billed_minutes} min × ₹{v.usage.rate_inr_per_min} ({v.usage.plan} plan).
+              <span className="text-slate-500"> The interviewer spoke {v.usage.agent_characters.toLocaleString()} characters.</span>
+            </p>
+          ) : <p className="text-sm text-slate-600">The call never connected, so nothing is billed.</p>}
+          <p className="mt-2 text-xs text-slate-500">{v.usage.note} Logged in <code>usage/usage.jsonl</code>; run <code>npm run usage</code> in poc/sarvam_voice_agent for totals.</p>
         </Card>
       )}
       <Card>
@@ -284,8 +466,18 @@ function Finished({ v, recording, quality }: { v: SarvamInterview; recording: Re
 
 function Interview({ setup }: { setup: PocSetup }) {
   const v = useSarvamInterview(setup);
-  const { status: recording, quality } = usePocRecording(v.sessionId, v.recordStream, setup.record);
+  const { status: recording, quality, startedAt } = usePocRecording(v.sessionId, v.recordStream, setup.record);
   const running = !["idle", "done"].includes(v.state);
+  // Proctoring signals go to the POC server (sessions/<id>.json) and are kept here for the finished view.
+  const [live, setLive] = useState<ProctoringSignal[]>([]);
+  const sendSignals = useCallback<SendSignals>(async (batch, keepalive) => {
+    const r = await fetch(`/poc-api/sarvam/api/sessions/${v.sessionId}/proctoring`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events: batch }), keepalive,
+    });
+    if (!r.ok) throw new Error(`proctoring ${r.status}`);
+    setLive((l) => [...l, ...batch]);
+  }, [v.sessionId]);
+  const proctoring = useProctoring(v.sessionId, setup.proctor && v.state !== "done", sendSignals);
   // Start pressed on the setup card starts the call straight away (still inside that click's user activation).
   const started = useRef(false);
   useEffect(() => {
@@ -304,7 +496,9 @@ function Interview({ setup }: { setup: PocSetup }) {
           )}
         </div>
       </PageHead>
-      {v.state === "done" ? <Finished v={v} recording={recording} quality={quality} /> : <Room v={v} withCamera={setup.withCamera} recording={recording} />}
+      {v.state === "done"
+        ? <Finished v={v} recording={recording} quality={quality} proctor={setup.proctor} live={live} startedAt={startedAt} />
+        : <Room v={v} withCamera={setup.withCamera} recording={recording} proctor={setup.proctor} proctoring={proctoring} />}
     </>
   );
 }
