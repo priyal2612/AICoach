@@ -4,13 +4,16 @@
 //
 // * camera_off      - periods with no working camera (none at the start, track ended or muted), with their length;
 // * mic_muted       - periods with the microphone track muted or ended;
-// * no_face_visible - periods of 3 s or more with no face in frame;
-// * multiple_faces  - stretches of 2 s or more with more than one face in frame;
-// * looking_away    - stretches of 5 s or more with the head turned or tilted well away from where the candidate
+// * no_face_visible - periods of 1 s or more with no face in frame;
+// * multiple_faces  - stretches of 1 s or more with more than one face in frame;
+// * looking_away    - stretches of 1 s or more with the head turned or tilted well away from where the candidate
 //                     normally faces (their own baseline, so an off-centre camera is fine), or the eyes off-screen;
-// * phone_visible   - a phone in frame for 2 s or more;
-// * book_visible    - a book in frame for 4 s or more;
-// * another_person  - a second person (a body, not only a face) in frame for 2 s or more.
+// * phone_visible   - a phone in frame for 1 s or more;
+// * book_visible    - a book in frame for 1 s or more;
+// * another_person  - a second person (a body, not only a face) in frame for 1 s or more.
+//
+// 1 s is shorter than the time between checks (~1.3 s), so one sighting is enough: a period opens when something is
+// seen and closes at the next check without it, which is already 1 s or more. Mistakes on a single frame count too.
 //
 // Detection is MediaPipe in this browser (vision.ts). Where it can't load, the browser's built-in FaceDetector
 // counts faces (no head pose, gaze or objects); with neither, the page says the check is unavailable.
@@ -23,13 +26,14 @@ import { loadVision, type FaceFrame, type ObjectFrame } from "./vision";
 
 const CHECK_EVERY_MS = 1000;
 const MAX_FAILURES = 5; // frames in a row that fail before retrying on the CPU / giving up
+// How long something must last to count (and to warn the candidate): 1 s for every check.
 export const MIN_MS = {
-  no_face_visible: 3000,
-  multiple_faces: 2000,
-  looking_away: 5000,
-  phone_visible: 2000,
-  book_visible: 4000,
-  another_person: 2000,
+  no_face_visible: 1000,
+  multiple_faces: 1000,
+  looking_away: 1000,
+  phone_visible: 1000,
+  book_visible: 1000,
+  another_person: 1000,
 } as const;
 export type Watched = keyof typeof MIN_MS;
 

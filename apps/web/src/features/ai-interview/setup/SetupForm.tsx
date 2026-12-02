@@ -129,7 +129,7 @@ export function SetupForm() {
             <div>
               <p className="mb-1 text-sm font-medium text-slate-700">Resume (optional)</p>
               <div className="flex flex-wrap items-center gap-3">
-                <DocumentUpload kind="resume" label={c.resume_text ? "Replace resume" : "Upload resume (PDF, DOCX or TXT)"}
+                <DocumentUpload kind="resume" label={c.resume_text ? "Replace resume" : "Upload resume (PDF, DOCX or TXT)"} naming={{ role: c.role }}
                   onText={(text, name) => { set("resume_text", text); setResumeName(name); }} />
                 {c.resume_text && (
                   <span className="text-sm text-slate-600">

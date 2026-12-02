@@ -1,6 +1,6 @@
 "use client";
 // POC copy of ai-interview's useRecording: MediaRecorder pieces every 2 s, uploaded in order - here to the POC
-// server (poc/sarvam_voice_agent/data/recordings/<session>.webm) instead of an interview session.
+// server (GCS: recording/<company>_<role>_recording_<date>_<id6>.webm) instead of an interview session.
 // Recorded at the camera's own resolution (up to 1080p), with a bitrate high enough to keep it HD.
 import { useEffect, useState } from "react";
 import type { RecordingStatus } from "@/features/ai-interview/hooks/use-recording";

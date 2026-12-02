@@ -151,5 +151,7 @@ def build(session: InterviewSession) -> bytes:
 
 
 def filename(session: InterviewSession) -> str:
-    day = timezone.localtime(session.started_at or session.created_at).strftime("%Y%m%d")
-    return f"proctoring-report-{getattr(session.user, 'username', 'candidate')}-{day}-{str(session.pk)[:8]}.pdf"
+    """The same name as the copy kept in GCS: practice_<role>_proctoring_<date>_<ref>.pdf."""
+    from ai_interview.storage_names import session_key
+
+    return session_key(session, "proctoring", "pdf").rsplit("/", 1)[-1]

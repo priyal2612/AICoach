@@ -18,6 +18,7 @@ from platform_core.errors import ValidationFailed
 from platform_core.host import resume_file
 from platform_core.observability.tool_runs import ToolRunMixin
 from platform_core.security.actor import user_id
+from platform_core.storage import resumes
 
 MAX_DOCUMENT_CHARS = 20000  # InterviewConfig.resume_text / jd_text
 
@@ -91,16 +92,22 @@ class CancelView(ActorView):
 
 class DocumentTextView(ActorView):
     """POST documents (multipart "file": PDF, DOCX or TXT; "kind": resume | jd) -> its text, for the setup form to
-    put in the interview's resume_text / jd_text. Nothing is stored here: the text is saved with the interview."""
+    put in the interview's resume_text / jd_text (the text is saved with the interview). A resume's original file is
+    also kept in GCS (platform_core/storage/resumes.py), named after the optional "company" and "role" fields."""
 
     def post(self, request: Request) -> Response:
         upload, kind = request.FILES.get("file"), str(request.data.get("kind", "resume"))
         if upload is None or kind not in ("resume", "jd"):
             raise ValidationFailed("Send the file as multipart 'file' with kind 'resume' or 'jd'.")
+        data = upload.read()
         try:
-            text = resume_file.extract_text(upload.name, upload.read())
+            text = resume_file.extract_text(upload.name, data)
         except resume_file.ResumeFileError as e:
             raise ValidationFailed(str(e)) from None
         text = text[:MAX_DOCUMENT_CHARS]
-        return Response({"kind": kind, "name": upload.name, "text": text, "chars": len(text)})
+        stored = None
+        if kind == "resume":
+            stored = resumes.keep(user_id(self.actor), upload.name or "", data,
+                                  company=str(request.data.get("company", "")), role=str(request.data.get("role", "")))
+        return Response({"kind": kind, "name": upload.name, "text": text, "chars": len(text), "stored": stored})
 

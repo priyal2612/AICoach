@@ -6,7 +6,7 @@ The comparison write-up is in [docs/poc/sarvam-voice-agents.md](../../docs/poc/s
 ```
 browser (this page) --GET signed URL--> server.mjs (adds Voice Agents key) --> apps.sarvam.ai
 browser <==== audio + transcript over Sarvam's signed WebSocket ====> Sarvam (ASR -> LLM -> Bulbul TTS)
-browser --each Q&A pair, each wait, the transcript--> server.mjs --> data/sessions/<id>.json
+browser --each Q&A pair, each wait, the transcript--> server.mjs --> GCS (session/<company>_<role>_session_<date>_<id6>.json)
 ```
 
 ## One-time setup (needs a Sarvam Voice Agents account)
@@ -43,9 +43,9 @@ browser --each Q&A pair, each wait, the transcript--> server.mjs --> data/sessio
   real setup;
 - the same camera + live panel as `VideoRoom`/`LiveRoom`;
 - an optional recording: "Record it" + consent. Camera (its own resolution, up to 1080p at 5-8 Mbps), mic and the
-  interviewer's voice are recorded in 2 s pieces and saved to `data/recordings/<session>.webm`; the finished view plays it back;
-- the transcript, saved when the interview ends to `data/transcripts/<session>.txt` (readable, timed) and
-  `.vtt` (captions on the recording); the finished view shows it with download links;
+  interviewer's voice are recorded in 2 s pieces and saved to GCS as `recording/<company>_<role>_recording_<date>_<id6>.webm`; the finished view plays it back;
+- the transcript, saved to GCS when the interview ends as `transcript/<company>_<role>_transcript_<date>_<id6>.txt` (readable, timed)
+  and `.vtt` (captions on the recording); the finished view shows it with download links;
 - a finished view with the Q&A and the waits.
 
 Next forwards `/poc-api/sarvam/*` to this server, so run both: this server (`npm start`) and `aicoach-web`.
@@ -77,7 +77,14 @@ npm run usage -- --session va_xxx   # one interview
 
 ## What it records
 
-`data/sessions/<id>.json`:
+Everything is stored in GCS only (the `OBJECT_STORE_BUCKET` bucket from `AICoach/.env`, under `sarvam-poc/`); the
+server refuses to start without a bucket and never writes to local disk. Each interview's files are named
+`<kind>/<company>_<role>_<kind>_<YYYYMMDD-HHMM>_<id6>.<ext>` (kinds: `session`, `recording`, `transcript`,
+`proctoring`; e.g. `recording/apollo-hospitals_staff-nurse_recording_20261202-1530_k3f9a2.webm`). The company and
+role are fixed when the interview starts (`POST /api/sessions/<id>/start`); `index/<id>.json` maps the page's
+session id to those names. The cost log stays one file, `usage/usage.jsonl`.
+
+`session/<company>_<role>_session_<date>_<id6>.json`:
 - `turns[]`: `n, kind, status, question, answer, asked_at, answered_at` - the same fields as
   `ai_interview.models.Turn`, so the existing report can be built from them (import step not written).
 - `latencies_ms[]`: `total_wait_ms` per answer = the candidate's last voiced mic frame -> the first audible

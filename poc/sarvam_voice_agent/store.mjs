@@ -1,14 +1,18 @@
-// Where the POC keeps sessions, recordings and transcripts.
-// With a bucket (POC_GCS_BUCKET, else OBJECT_STORE_BUCKET in AICoach/.env) everything goes to
-// gs://<bucket>/<prefix>/<key>; credentials come from Application Default Credentials
-// (`gcloud auth application-default login`, or GOOGLE_APPLICATION_CREDENTIALS). Without one it falls back to data/.
+// Where the POC keeps sessions, recordings, transcripts and proctoring reports: always a GCS bucket, never local disk.
+// The bucket is POC_GCS_BUCKET, else OBJECT_STORE_BUCKET in AICoach/.env; objects go to gs://<bucket>/<prefix>/<key>.
+// Credentials come from Application Default Credentials (`gcloud auth application-default login`, or
+// GOOGLE_APPLICATION_CREDENTIALS). Without a bucket the server refuses to start.
+//
+// Each interview's files are named <kind>/<company>_<role>_<kind>_<YYYYMMDD-HHMM>_<id6>.<ext> (fileKey below), e.g.
+// recording/apollo-hospitals_staff-nurse_recording_20261202-1530_k3f9a2.webm.
 
-import fs from "node:fs";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-export async function openStore({ bucket, prefix = "sarvam-poc", localDir, project }) {
-  if (!bucket) return localStore(localDir);
+export async function openStore({ bucket, prefix = "sarvam-poc", project }) {
+  if (!bucket) {
+    throw new Error("No GCS bucket: set OBJECT_STORE_BUCKET (or POC_GCS_BUCKET) in AICoach/.env. "
+      + "The POC never saves files on local disk.");
+  }
   const { Storage } = await import("@google-cloud/storage");
   const b = new Storage(project ? { projectId: project } : {}).bucket(bucket);
   const file = (key) => b.file(`${prefix}/${key}`);
@@ -44,19 +48,23 @@ export async function openStore({ bucket, prefix = "sarvam-poc", localDir, proje
   };
 }
 
-function localStore(dir) {
-  const full = (key) => {
-    const p = path.join(dir, key);
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    return p;
-  };
-  return {
-    where: dir,
-    async write(key, data) { fs.writeFileSync(full(key), data); },
-    async append(key, data) { fs.appendFileSync(full(key), data); },
-    async read(key) { const p = full(key); return fs.existsSync(p) ? fs.readFileSync(p) : null; },
-    async size(key) { return fs.statSync(full(key)).size; },
-  };
+// "Apollo Hospitals" -> "apollo-hospitals"; empty -> the fallback.
+export function slug(text, fallback) {
+  const s = String(text || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
+  return s || fallback;
+}
+
+// The date part of a name, in the server's local time: 20261202-1530.
+export function stamp(date = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}`;
+}
+
+// names: { company, role, date } as saved when the interview opened (slugs already); id: the session id.
+export function fileKey(names, id, kind, ext) {
+  const ref = String(id).replace(/[^a-zA-Z0-9]/g, "").slice(-6);
+  return `${kind}/${names.company}_${names.role}_${kind}_${names.date}_${ref}.${ext}`;
 }
 
 // One change at a time per key: a session's turn, latency and end posts read-modify-write the same object.

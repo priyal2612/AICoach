@@ -33,10 +33,10 @@
   * `camera_off` and `mic_muted` are periods with their length (no camera, track ended or muted);
   * the camera picture is checked every second in the browser with MediaPipe (`hooks/vision.ts`; no frame leaves the
     browser): FaceLandmarker gives the face count, head yaw/pitch and eye-gaze blendshapes; ObjectDetector
-    (EfficientDet-Lite2, COCO, on the CPU in a Web Worker) gives phones, books and people (every check live, every 2nd second when checking a recording). Signals: `no_face_visible` (3 s+),
-    `multiple_faces` (2 s+), `looking_away` (5 s+, head beyond 30° yaw / 22° pitch from the candidate's own baseline
-    learnt in the first frames, or eyes off-screen), `phone_visible` (2 s+), `book_visible` (4 s+), `another_person`
-    (2+ people, 2 s+). The candidate sees a warning over their video while one is open. Models and WASM load from
+    (EfficientDet-Lite2, COCO, on the CPU in a Web Worker) gives phones, books and people (every check live, every 2nd second when checking a recording). Signals (each counts after 1 s, i.e. one sighting): `no_face_visible`,
+    `multiple_faces`, `looking_away` (head beyond 30° yaw / 22° pitch from the candidate's own baseline
+    learnt in the first frames, or eyes off-screen), `phone_visible`, `book_visible`, `another_person`
+    (2+ people). The candidate sees a warning over their video while one is open. Models and WASM load from
     Google's CDN (`NEXT_PUBLIC_MEDIAPIPE_WASM` / `NEXT_PUBLIC_MEDIAPIPE_MODELS` to self-host). If MediaPipe can't
     load, the browser's `FaceDetector` counts faces only ("basic"); with neither, the page says so;
   * batches go every 5 s, at once when the candidate comes back, and a last time with `keepalive` when the interview

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from django.db import transaction
 
+from ai_interview.application import archive_service
 from ai_interview.domain import events, lifecycle
 from ai_interview.domain.entities import ReportSummary, ReportView
 from ai_interview.evaluation import report_generator
@@ -42,6 +43,8 @@ def generate(session_id: str) -> None:
                                                                    "error": ""})
         lifecycle.transition(session, S.COMPLETED, system, reason="report ready")
         events.interview_completed(session, data.get("overall"))
+        # its files (transcript, report, proctoring report) go to GCS once this is committed
+        transaction.on_commit(lambda: archive_service.archive(session_id))
 
 
 def retry(session_id: str) -> None:

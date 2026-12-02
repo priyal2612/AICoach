@@ -52,6 +52,8 @@ export function useSarvamInterview(setup: PocSetup) {
   const startedAt = useRef<string | null>(null); // the recording's start (or the call's), for caption times
   const connectedAt = useRef<string | null>(null); // the call connected: Voice Agents bills from here (cost log)
   const [usage, setUsage] = useState<PocUsage | null>(null);
+  // where this interview's files go in GCS, as the server named them at start
+  const [storage, setStorage] = useState<PocStorage | null>(null);
   const pending = useRef({ question: "", askedAt: "", answer: [] as string[] });
   const asked = useRef(0);
   const meter = useRef({ lastVoice: 0, spokeSinceAgent: false, agentAudible: false, agentQuietSince: 0, noise: 0.01 });
@@ -155,6 +157,17 @@ export function useSarvamInterview(setup: PocSetup) {
       const conf = confRes?.ok ? await confRes.json().catch(() => null) : null;
       if (!conf) throw new Error("The Sarvam POC server isn't running. Start it with `npm start` in AICoach/poc/sarvam_voice_agent (port 3200), then try again.");
       if (!conf.configured) throw new Error(`The POC server is not configured: add ${conf.missing.join(", ")} to AICoach/.env.`);
+      // Before anything is saved: the server names this interview's GCS files company_role_<kind>_<date>_<id>.
+      const opened = await post("start", { company: setup.company, role: setup.role, kind: setup.kind });
+      if (opened?.status === 404) {
+        throw new Error("The POC server is running old code. Stop it and run `npm start` again in AICoach/poc/sarvam_voice_agent.");
+      }
+      if (!opened || !opened.ok) {
+        const why = opened ? ((await opened.json().catch(() => null))?.error as string | undefined) : undefined;
+        throw new Error(why || "The POC server couldn't open this interview's storage (GCS).");
+      }
+      const info = await opened.json().catch(() => null);
+      if (info?.names && info?.where) setStorage({ where: info.where, ...info.names });
 
       // Our own mic (+ camera) stream: the camera preview, the mic level and the "candidate stopped" time.
       let media: MediaStream;
@@ -293,7 +306,16 @@ export function useSarvamInterview(setup: PocSetup) {
 
   useEffect(() => () => { agent.current?.stop().catch(() => undefined); }, []);
 
-  return { state, level, question, caption, heard, qa, waits, error, stream, recordStream, transcript: lines, hasCamera, start, end: finish, sessionId: sessionId.current, usage };
+  return { state, level, question, caption, heard, qa, waits, error, stream, recordStream, transcript: lines, hasCamera, start, end: finish, sessionId: sessionId.current, usage,
+    /** The GCS path of one of this interview's files, e.g. file("recording", "webm"). */
+    file: (kind: string, ext: string) => (storage ? gcsPath(storage, sessionId.current, kind, ext) : null) };
 }
 
 export type SarvamInterview = ReturnType<typeof useSarvamInterview>;
+
+export type PocStorage = { where: string; company: string; role: string; date: string };
+// The same naming as the POC server (store.mjs fileKey): <kind>/<company>_<role>_<kind>_<date>_<id6>.<ext>
+export function gcsPath(s: PocStorage, id: string, kind: string, ext: string): string {
+  const ref = id.replace(/[^a-zA-Z0-9]/g, "").slice(-6);
+  return `${s.where}/${kind}/${s.company}_${s.role}_${kind}_${s.date}_${ref}.${ext}`;
+}

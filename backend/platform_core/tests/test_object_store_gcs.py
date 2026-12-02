@@ -13,8 +13,9 @@ class FakeBlob:
     def __init__(self, bucket: FakeBucket, name: str) -> None:
         self.bucket, self.name = bucket, name
 
-    def upload_from_string(self, data: bytes) -> None:
+    def upload_from_string(self, data: bytes, content_type: str | None = None) -> None:
         self.bucket.objects[self.name] = bytes(data)
+        self.bucket.types[self.name] = content_type
 
     def download_as_bytes(self) -> bytes:
         if self.name not in self.bucket.objects:
@@ -35,9 +36,13 @@ class FakeBlob:
 class FakeBucket:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.types: dict[str, str | None] = {}
 
     def blob(self, name: str) -> FakeBlob:
         return FakeBlob(self, name)
+
+    def list_blobs(self, prefix: str = "") -> list[FakeBlob]:
+        return [FakeBlob(self, n) for n in list(self.objects) if n.startswith(prefix)]
 
 
 @pytest.fixture
@@ -66,6 +71,16 @@ def test_recording_pieces_are_composed_in_order(bucket):
         object_store.append_bytes("recording/s1/full.webm", piece)
     assert object_store.read_bytes("recording/s1/full.webm") == b"one-two-three"
     assert list(bucket.objects) == ["aicoach/recording/s1/full.webm"]  # no leftover pieces
+
+
+def test_content_type_is_set_and_a_persons_folder_can_be_erased(bucket):
+    object_store.write_bytes("transcript/u1/a_b_transcript_20261202-1530_abc123.txt", b"hi", "text/plain")
+    object_store.write_bytes("transcript/u2/a_b_transcript_20261202-1530_def456.txt", b"hi", "text/plain")
+    assert bucket.types["aicoach/transcript/u1/a_b_transcript_20261202-1530_abc123.txt"] == "text/plain"
+    assert object_store.delete_prefix("transcript/u1/") == 1
+    assert list(bucket.objects) == ["aicoach/transcript/u2/a_b_transcript_20261202-1530_def456.txt"]
+    with pytest.raises(ValidationFailed):
+        object_store.delete_prefix("transcript/")  # never a whole kind
 
 
 def test_keys_outside_the_kinds_are_refused(bucket):

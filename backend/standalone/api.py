@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from platform_core.host import billing, skills
 from platform_core.host.resume_file import ResumeFileError, extract_text
 from platform_core.security.actor import actor_from_request
+from platform_core.storage import resumes
 from standalone.core.errors import ValidationFailed
 from standalone.models import Job, Profile
 
@@ -60,17 +61,20 @@ class ProfileView(APIView):
 
 
 class ProfileResumeView(APIView):
-    """Upload a resume file (multipart field "file"): its text is saved to the profile, with the skills it names."""
+    """Upload a resume file (multipart field "file"): its text is saved to the profile, with the skills it names, and
+    the original file is kept in GCS as profile_<target role>_resume_<date>_<ref>.<ext>."""
 
     def post(self, request: Request) -> Response:
         f = request.FILES.get("file")
         if not f:
             raise ValidationFailed("Send the resume as multipart field 'file'.")
+        data = f.read()
         try:
-            text = extract_text(f.name or "", f.read())
+            text = extract_text(f.name or "", data)
         except ResumeFileError as e:
             raise ValidationFailed(str(e)) from None
         p, _ = Profile.objects.get_or_create(user=request.user)
+        resumes.keep(request.user.pk, f.name or "", data, company="profile", role=p.target_role or p.current_role)
         p.resume_text = text
         known = {s["name"].lower() for s in p.skills}
         found = skills.find_skills(text)

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { clock, Segments } from "./analyze-recording";
 
 describe("checking a recording", () => {
-  it("turns per-second samples into timestamped findings, ignoring glimpses", () => {
+  it("turns per-second samples into timestamped findings; anything seen for 1 s counts", () => {
     const s = new Segments();
     // a phone from 10 s to 14 s; a 1-second glimpse of a book at 20 s; no face from 30 s to the end (35 s)
     for (let t = 0; t <= 34; t++) {
@@ -10,6 +10,7 @@ describe("checking a recording", () => {
     }
     expect(s.finish(35)).toEqual([
       { kind: "phone_visible", label: "Phone in view", start_s: 10, end_s: 14 },
+      { kind: "book_visible", label: "Book or notes in view", start_s: 20, end_s: 21 },
       { kind: "no_face_visible", label: "No face visible", start_s: 30, end_s: 35 },
     ]);
   });

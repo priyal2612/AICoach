@@ -157,11 +157,14 @@ export const interviewApi = {
     api<TurnResult>(`${S(id)}/answers`, { method: "POST", body: { turn_id: turnId, ...body }, idempotencyKey: key }),
   report: (id: string) => api<Report>(`${S(id)}/report`),
   // a resume or job description file (PDF, DOCX, TXT) -> its text, for the setup form
-  documentText: (file: File, kind: "resume" | "jd") => {
+  // A resume is also kept in GCS, named company_role_resume_date_id: pass the company and role it is for, if known.
+  documentText: (file: File, kind: "resume" | "jd", naming: { company?: string; role?: string } = {}) => {
     const form = new FormData();
     form.append("file", file, file.name);
     form.append("kind", kind);
-    return api<{ kind: string; name: string; text: string; chars: number }>("interview/documents", { method: "POST", form });
+    if (naming.company) form.append("company", naming.company);
+    if (naming.role) form.append("role", naming.role);
+    return api<{ kind: string; name: string; text: string; chars: number; stored: string | null }>("interview/documents", { method: "POST", form });
   },
   cancelTurn: (id: string, turnId: string, reason: string) =>
     api<TurnResult>(`${S(id)}/turns/${turnId}/cancel`, { method: "POST", body: { reason } }),

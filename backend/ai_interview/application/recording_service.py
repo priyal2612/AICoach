@@ -26,6 +26,7 @@ from django.utils import timezone
 from ai_interview.domain import lifecycle
 from ai_interview.models import Consent, InterviewSession, Recording
 from ai_interview.repositories import session_for
+from ai_interview.storage_names import session_key
 from platform_core.errors import Conflict, ValidationFailed
 from platform_core.security import audit
 from platform_core.security.actor import ActorRef
@@ -43,7 +44,7 @@ def consented(session: InterviewSession) -> bool:
 
 
 def storage_key(session: InterviewSession) -> str:
-    return f"recording/{session.user_id}/{session.pk}.webm"
+    return session_key(session, "recording", "webm")
 
 
 def append_chunk(actor: ActorRef, session_id: UUID | str, seq: int, data: bytes) -> dict[str, Any]:
@@ -76,7 +77,7 @@ def append_chunk(actor: ActorRef, session_id: UUID | str, seq: int, data: bytes)
             raise ValidationFailed("The recording is too long.")
     # The file is written outside the transaction: a slow disk (or a synced folder) must not hold the database's
     # write lock while a spoken answer is waiting for it. The browser sends pieces one at a time, in order.
-    object_store.append_bytes(rec.storage_key, data)
+    object_store.append_bytes(rec.storage_key, data, "video/webm" if rec.kind == "video" else "audio/webm")
     with transaction.atomic():
         rec = Recording.objects.select_for_update().get(pk=rec.pk)
         rec.chunks, rec.size_bytes = rec.chunks + 1, rec.size_bytes + len(data)

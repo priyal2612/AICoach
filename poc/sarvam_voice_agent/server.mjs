@@ -2,9 +2,11 @@
 // - Serves the POC page (public/).
 // - Proxies the SDK's "signed URL" request to Sarvam, adding the Voice Agents API key server-side
 //   (the browser never sees the key; audio then flows browser <-> Sarvam over the signed WebSocket).
-// - Saves each question/answer pair and latency samples to sessions/<id>.json, the recording to recordings/<id>.webm
-//   and the transcript to transcripts/<id>.txt|.vtt - in GCS (OBJECT_STORE_BUCKET / POC_GCS_BUCKET, see store.mjs),
-//   or in data/ when no bucket is set.
+// - Saves everything in GCS only (OBJECT_STORE_BUCKET / POC_GCS_BUCKET, see store.mjs), never on local disk, named
+//   <kind>/<company>_<role>_<kind>_<YYYYMMDD-HHMM>_<id6>.<ext>: the Q&A pairs and latency samples (session/...json),
+//   the recording (recording/...webm), the transcript (transcript/...txt|.vtt) and the proctoring report
+//   (proctoring/...json|.txt). POST /api/sessions/<id>/start fixes the company, role and date; index/<id>.json maps
+//   the browser's session id to those names.
 //
 // Reads AICoach/.env: SARVAM_VOICE_AGENTS_API_KEY, SARVAM_VA_ORG_ID, SARVAM_VA_WORKSPACE_ID, SARVAM_VA_APP_ID
 // (optional SARVAM_VA_VERSION). Run: npm start  ->  http://localhost:3200
@@ -13,7 +15,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { openStore, serially } from "./store.mjs";
+import { fileKey, openStore, serially, slug, stamp } from "./store.mjs";
 import { callUsage } from "./pricing.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -48,9 +50,37 @@ const store = await openStore({
   bucket: env.POC_GCS_BUCKET || env.OBJECT_STORE_BUCKET || "",
   prefix: env.POC_GCS_PREFIX || "sarvam-poc",
   project: env.GCS_PROJECT || "",
-  localDir: path.join(here, "data"),
+}).catch((e) => {
+  console.error(String(e.message || e));
+  process.exit(1);
 });
 const recSeq = new Map(); // session id -> next expected piece
+
+// Each interview's names (company, role, date), fixed when it opens and kept in index/<id>.json, so its files can be
+// found again by the browser's session id. An interview that never opened (the /basic page) is "practice_general".
+const ID = /^[a-zA-Z0-9_-]{6,64}$/;
+const names = new Map();
+async function openInterview(id, body) {
+  const n = { company: slug(body.company, "practice"), role: slug(body.role, "general"), date: stamp(),
+              kind: body.kind === "mock" ? "mock" : "recruiter", opened_at: new Date().toISOString() };
+  await store.write(`index/${id}.json`, JSON.stringify(n, null, 2), "application/json"); // also proves GCS works
+  names.set(id, n);
+  return n;
+}
+async function namesFor(id) {
+  if (!ID.test(id)) throw new Error("bad session id");
+  if (names.has(id)) return names.get(id);
+  const raw = await store.read(`index/${id}.json`);
+  if (raw) {
+    names.set(id, JSON.parse(raw.toString("utf8")));
+    return names.get(id);
+  }
+  return serially(`index/${id}`, async () => names.get(id) || openInterview(id, {}));
+}
+async function keyFor(id, kind, ext) {
+  return fileKey(await namesFor(id), id, kind, ext);
+}
+const downloadName = (key) => key.split("/").pop();
 
 // The transcript as files: <id>.txt (readable, with times from the start) and <id>.vtt (captions for the recording).
 // Times come from when each line's text arrived, so a cue's start is estimated from its length (~2.6 words/s).
@@ -73,8 +103,8 @@ async function writeTranscript(id, transcript, startedAt) {
   const txt = [`Interview transcript (${id})`, `Started ${new Date(t0).toISOString()}`, "",
     ...cues.map((c) => `[${clock(c.start)}] ${c.who}: ${c.text}`)].join("\n");
   const vtt = ["WEBVTT", "", ...cues.flatMap((c, i) => [String(i + 1), `${clock(c.start, true)} --> ${clock(c.end, true)}`, `<v ${c.who}>${c.who}: ${c.text}`, ""])].join("\n");
-  await store.write(`transcripts/${id}.txt`, txt + "\n", "text/plain; charset=utf-8");
-  await store.write(`transcripts/${id}.vtt`, vtt, "text/vtt; charset=utf-8");
+  await store.write(await keyFor(id, "transcript", "txt"), txt + "\n", "text/plain; charset=utf-8");
+  await store.write(await keyFor(id, "transcript", "vtt"), vtt, "text/vtt; charset=utf-8");
 }
 
 // Proctoring (with the candidate's consent): what the browser measured live, and what checking the recording found
@@ -128,15 +158,15 @@ async function writeProctoringReport(id, body) {
       : [`  Nothing found in ${mmss(check.checked_s)} of recording.`])
       : [`  Not checked${report.check_error ? `: ${report.check_error}` : "."}`]),
   ];
-  await store.write(`proctoring/${id}.json`, JSON.stringify(report, null, 2), "application/json");
-  await store.write(`proctoring/${id}.txt`, lines.join("\n") + "\n", "text/plain; charset=utf-8");
+  await store.write(await keyFor(id, "proctoring", "json"), JSON.stringify(report, null, 2), "application/json");
+  await store.write(await keyFor(id, "proctoring", "txt"), lines.join("\n") + "\n", "text/plain; charset=utf-8");
   return report;
 }
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
 
-function send(res, code, body, type = "application/json") {
-  res.writeHead(code, { "Content-Type": type });
+function send(res, code, body, type = "application/json", filename = "") {
+  res.writeHead(code, { "Content-Type": type, ...(filename ? { "Content-Disposition": `inline; filename="${filename}"` } : {}) });
   res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 async function readJson(req) {
@@ -145,17 +175,18 @@ async function readJson(req) {
   return raw ? JSON.parse(raw) : {};
 }
 function sessionKey(id) {
-  if (!/^[a-zA-Z0-9_-]{6,64}$/.test(id)) throw new Error("bad session id");
-  return `sessions/${id}.json`;
+  if (!ID.test(id)) throw new Error("bad session id");
+  return `session:${id}`; // the lock for read-modify-write; the object itself is keyFor(id, "session", "json")
 }
 async function loadSession(id) {
-  const raw = await store.read(sessionKey(id));
+  sessionKey(id);
+  const raw = await store.read(await keyFor(id, "session", "json"));
   return raw
     ? JSON.parse(raw.toString("utf8"))
     : { id, engine: "sarvam-voice-agents", started_at: new Date().toISOString(), turns: [], latencies_ms: [], transcript: [] };
 }
 async function saveSession(s) {
-  await store.write(sessionKey(s.id), JSON.stringify(s, null, 2), "application/json");
+  await store.write(await keyFor(s.id, "session", "json"), JSON.stringify(s, null, 2), "application/json");
 }
 
 const server = http.createServer(async (req, res) => {
@@ -186,12 +217,21 @@ const server = http.createServer(async (req, res) => {
       return send(res, upstream.status, body, upstream.headers.get("content-type") || "application/json");
     }
 
+    // The interview opens: its company and role name every file it saves (fails here if GCS can't be reached).
+    const open = url.pathname.match(/^\/api\/sessions\/([a-zA-Z0-9_-]{6,64})\/start$/);
+    if (open && req.method === "POST") {
+      const body = await readJson(req);
+      const n = await serially(`index/${open[1]}`, () => openInterview(open[1], body));
+      console.log(`[start] ${open[1]} -> ${fileKey(n, open[1], "<kind>", "<ext>")}`);
+      return send(res, 200, { ok: true, names: n, where: store.where });
+    }
+
     // Recording (with the candidate's consent): webm pieces appended in order, like ai_interview's recordings/chunks.
     const rec = url.pathname.match(/^\/api\/sessions\/([a-zA-Z0-9_-]{6,64})\/recording\/(\d+)$/);
     if (rec && req.method === "POST") {
       const [, id, seqStr] = rec;
       const seq = Number(seqStr);
-      const key = `recordings/${id}.webm`;
+      const key = await keyFor(id, "recording", "webm");
       const parts = [];
       for await (const chunk of req) parts.push(chunk);
       const result = await serially(key, async () => {
@@ -206,9 +246,10 @@ const server = http.createServer(async (req, res) => {
     }
     const txGet = url.pathname.match(/^\/transcripts\/([a-zA-Z0-9_-]{6,64})\.(txt|vtt)$/);
     if (txGet && req.method === "GET") {
-      const body = await store.read(`transcripts/${txGet[1]}.${txGet[2]}`);
+      const key = await keyFor(txGet[1], "transcript", txGet[2]);
+      const body = await store.read(key);
       if (!body) return send(res, 404, { error: "no transcript" });
-      return send(res, 200, body, txGet[2] === "vtt" ? "text/vtt; charset=utf-8" : "text/plain; charset=utf-8");
+      return send(res, 200, body, txGet[2] === "vtt" ? "text/vtt; charset=utf-8" : "text/plain; charset=utf-8", downloadName(key));
     }
     // Proctoring: live signal batches go into the session file; the final report (live + recording check) is saved
     // as proctoring/<id>.json and .txt.
@@ -231,14 +272,17 @@ const server = http.createServer(async (req, res) => {
     }
     const prGet = url.pathname.match(/^\/proctoring\/([a-zA-Z0-9_-]{6,64})\.(txt|json)$/);
     if (prGet && req.method === "GET") {
-      const body = await store.read(`proctoring/${prGet[1]}.${prGet[2]}`);
+      const key = await keyFor(prGet[1], "proctoring", prGet[2]);
+      const body = await store.read(key);
       if (!body) return send(res, 404, { error: "no proctoring report" });
-      return send(res, 200, body, prGet[2] === "txt" ? "text/plain; charset=utf-8" : "application/json");
+      return send(res, 200, body, prGet[2] === "txt" ? "text/plain; charset=utf-8" : "application/json", downloadName(key));
     }
 
     const recGet = url.pathname.match(/^\/recordings\/([a-zA-Z0-9_-]{6,64})\.webm$/);
     if (recGet && req.method === "GET") {
-      const body = await store.read(`recordings/${recGet[1]}.webm`);
+      const key = await keyFor(recGet[1], "recording", "webm");
+      const body = await store.read(key);
+      const disposition = `inline; filename="${downloadName(key)}"`;
       if (!body) return send(res, 404, { error: "no recording" });
       // Byte ranges, so the player can seek (jumping to a proctoring finding needs it).
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
@@ -252,11 +296,12 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(416, { "Content-Range": `bytes */${size}` });
           return res.end();
         }
-        res.writeHead(206, { "Content-Type": "video/webm", "Accept-Ranges": "bytes",
+        res.writeHead(206, { "Content-Type": "video/webm", "Accept-Ranges": "bytes", "Content-Disposition": disposition,
                              "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
         return res.end(body.subarray(start, end + 1));
       }
-      res.writeHead(200, { "Content-Type": "video/webm", "Accept-Ranges": "bytes", "Content-Length": body.length });
+      res.writeHead(200, { "Content-Type": "video/webm", "Accept-Ranges": "bytes", "Content-Disposition": disposition,
+                           "Content-Length": body.length });
       return res.end(body);
     }
 
@@ -316,8 +361,17 @@ const server = http.createServer(async (req, res) => {
     if (!file.startsWith(path.join(here, "public")) || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
     return send(res, 200, fs.readFileSync(file), types[path.extname(file)] || "application/octet-stream");
   } catch (err) {
+    const text = String(err.message || err);
     console.error(err);
-    return send(res, 500, { error: String(err.message || err) });
+    // Nothing falls back to local disk, so say plainly when GCS itself is the problem.
+    if (/invalid_grant|invalid_rapt|default credentials|Could not refresh access token/i.test(text)) {
+      return send(res, 503, { error: "Saving to GCS failed: the Google login on this computer has expired or is missing. "
+        + "Run `gcloud auth application-default login`, then restart the POC server." });
+    }
+    if (/does not have storage\.objects|Forbidden|403/.test(text)) {
+      return send(res, 503, { error: `Saving to GCS failed: this Google account can't write to ${store.where}.` });
+    }
+    return send(res, 500, { error: text });
   }
 });
 

@@ -6,7 +6,7 @@
 //   npm run usage -- --days 30 --by day
 //   npm run usage -- --session va_xxx  # one interview
 //
-// Reads the same store as the server (GCS bucket from AICoach/.env, else data/). Costs exclude GST and telephony.
+// Reads the same store as the server (the GCS bucket from AICoach/.env; there is no local copy). Costs exclude GST and telephony.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,6 @@ const store = await openStore({
   bucket: env.POC_GCS_BUCKET || env.OBJECT_STORE_BUCKET || "",
   prefix: env.POC_GCS_PREFIX || "sarvam-poc",
   project: env.GCS_PROJECT || "",
-  localDir: path.join(root, "data"),
 });
 const opt = args(process.argv.slice(2));
 const raw = await store.read("usage/usage.jsonl");

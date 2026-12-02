@@ -5,8 +5,8 @@ import type { FilesetResolver, ObjectDetector, ObjectDetectorResult } from "@med
 export type ObjectFrame = { phones: number; books: number; people: number };
 type Files = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>;
 
-// A phone held in hand can score low (webcam frames are softer than photos), so phones count from 0.4; the 2-second
-// minimum in use-camera-proctoring keeps a one-frame mistake from counting.
+// A phone held in hand can score low (webcam frames are softer than photos), so phones count from 0.4. With the 1-second
+// minimum in use-camera-proctoring, a single frame is enough to count, so a one-frame mistake counts too.
 export const OBJECT_SCORE = { "cell phone": 0.4, book: 0.5, person: 0.6 } as const;
 
 export async function createObjectDetector(files: Files, model: string): Promise<ObjectDetector> {

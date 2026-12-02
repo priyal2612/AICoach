@@ -101,6 +101,7 @@ function Setup({ onStart }: { onStart: (s: PocSetup) => void }) {
           <p className="mb-1 text-sm font-medium text-slate-700">Resume</p>
           <div className="flex flex-wrap items-center gap-3">
             <DocumentUpload kind="resume" label={s.resume ? "Replace resume" : "Upload resume (PDF, DOCX or TXT)"}
+              naming={{ company: s.company, role: s.role }}
               onText={(text, name) => { setS((x) => ({ ...x, resume: text })); setResumeName(name); }} />
             {s.resume && (
               <span className="text-sm text-slate-600">
@@ -256,8 +257,8 @@ function Jump({ s, seek }: { s: number; seek: (s: number) => void }) {
 type CheckState = { phase: "waiting" | "checking" | "done" | "failed"; progress: number; result?: RecordingCheck; error?: string };
 
 // What proctoring caught live, then the recording checked second by second; every time is a link into the video.
-function ProctoringCard({ sessionId, live, startedAt, recording, seek }: {
-  sessionId: string; live: ProctoringSignal[]; startedAt: number | null; recording: RecordingStatus; seek: (s: number) => void;
+function ProctoringCard({ sessionId, live, startedAt, recording, seek, reportPath }: {
+  sessionId: string; reportPath: string | null; live: ProctoringSignal[]; startedAt: number | null; recording: RecordingStatus; seek: (s: number) => void;
 }) {
   const [check, setCheck] = useState<CheckState>({ phase: "waiting", progress: 0 });
   const liveRef = useRef(live);
@@ -349,7 +350,7 @@ function ProctoringCard({ sessionId, live, startedAt, recording, seek }: {
       ))}
       <p className="mt-3 text-xs text-slate-500">
         Measured in this browser, with consent. Each item is a moment for a person to look at in the recording, not a verdict.
-        Saved to <code>poc/sarvam_voice_agent/data/proctoring/{sessionId}.txt</code> (and <code>.json</code>).
+        Saved to <code>{reportPath ?? "GCS"}</code> (and <code>.json</code>).
       </p>
     </Card>
   );
@@ -376,7 +377,7 @@ function Finished({ v, recording, quality, proctor, live, startedAt }: FinishedP
       <Card>
         <h2 className="mb-1 font-semibold">Interview finished</h2>
         <p className="text-sm text-slate-600">
-          {v.qa.length} answer{v.qa.length === 1 ? "" : "s"} saved to <code>poc/sarvam_voice_agent/data/sessions/{v.sessionId}.json</code>.
+          {v.qa.length} answer{v.qa.length === 1 ? "" : "s"} saved to <code>{v.file("session", "json") ?? "GCS"}</code>.
           The POC has no report yet - the Q&amp;A is saved in the same shape as interview turns so one can be generated.
         </p>
         <ErrorNote error={v.error} />
@@ -393,12 +394,12 @@ function Finished({ v, recording, quality, proctor, live, startedAt }: FinishedP
             )}
           </video>
           <p className="mt-2 text-xs text-slate-500">
-            Saved to <code>poc/sarvam_voice_agent/data/recordings/{v.sessionId}.webm</code> (your camera, your voice and the interviewer){quality ? `, ${quality.width}×${quality.height} at ${quality.fps} fps, ${quality.mbps} Mbps` : ""}.{" "}
+            Saved to <code>{v.file("recording", "webm") ?? "GCS"}</code> (your camera, your voice and the interviewer){quality ? `, ${quality.width}×${quality.height} at ${quality.fps} fps, ${quality.mbps} Mbps` : ""}.{" "}
             <a className="underline" href={`/poc-api/sarvam/recordings/${v.sessionId}.webm`} download>Download</a>
           </p>
         </Card>
       )}
-      {proctor && <ProctoringCard sessionId={v.sessionId} live={live} startedAt={startedAt} recording={recording} seek={seek} />}
+      {proctor && <ProctoringCard sessionId={v.sessionId} reportPath={v.file("proctoring", "txt")} live={live} startedAt={startedAt} recording={recording} seek={seek} />}
       {v.usage && (
         <Card>
           <h2 className="mb-2 font-semibold">Cost of this call (Sarvam Voice Agents)</h2>
@@ -443,7 +444,7 @@ function Finished({ v, recording, quality, proctor, live, startedAt }: FinishedP
             ))}
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            Saved to <code>poc/sarvam_voice_agent/data/transcripts/{v.sessionId}.txt</code> (and <code>.vtt</code>, shown as captions on the recording).
+            Saved to <code>{v.file("transcript", "txt") ?? "GCS"}</code> (and <code>.vtt</code>, shown as captions on the recording).
           </p>
         </Card>
       )}

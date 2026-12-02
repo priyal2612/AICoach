@@ -5,9 +5,15 @@ import { useRef, useState } from "react";
 import { friendly } from "@/shared/api/client";
 import { interviewApi } from "../api/interview-api";
 
-type Props = { kind: "resume" | "jd"; label: string; onText: (text: string, name: string) => void };
+type Props = {
+  kind: "resume" | "jd";
+  label: string;
+  onText: (text: string, name: string) => void;
+  /** what the stored resume file is named after (company_role_resume_...) */
+  naming?: { company?: string; role?: string };
+};
 
-export function DocumentUpload({ kind, label, onText }: Props) {
+export function DocumentUpload({ kind, label, onText, naming }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +23,7 @@ export function DocumentUpload({ kind, label, onText }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const doc = await interviewApi.documentText(file, kind);
+      const doc = await interviewApi.documentText(file, kind, naming);
       onText(doc.text, doc.name);
     } catch (e) {
       setError(friendly(e));
