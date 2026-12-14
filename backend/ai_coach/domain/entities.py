@@ -7,7 +7,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Capability = Literal["guidance", "roadmap", "interview_qna", "resume_checker", "resume_builder", "interview_launch"]
+Capability = Literal[
+    "guidance", "roadmap", "interview_qna", "resume_checker", "resume_builder", "interview_launch",
+    "skill_gaps", "artifact", "outreach", "drill", "plan_update"
+]
 
 
 class Card(BaseModel):

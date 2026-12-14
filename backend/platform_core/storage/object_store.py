@@ -59,7 +59,7 @@ def _local(key: str) -> Path | None:
 
 @cache
 def _bucket(name: str) -> Any:
-    from google.cloud import storage
+    from google.cloud import storage  # type: ignore[attr-defined]  # the library ships no type information
 
     # The project only matters for listing buckets; object reads and writes go by bucket name.
     project = getattr(settings, "GCS_PROJECT", "") or None

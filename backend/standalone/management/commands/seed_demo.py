@@ -30,6 +30,16 @@ JOBS = [
      "Data Analyst\n2+ years in analytics. Must have SQL, Excel and Power BI. Nice to have Python, statistics and Tableau."),
     ("Frontend Engineer", "Pixel Labs", "Bengaluru",
      "Frontend Engineer\n3+ years. Must have JavaScript, React, HTML and CSS. Nice to have TypeScript and REST APIs."),
+    # sample design-lead postings (local demo data, not real openings)
+    ("Lead Product Designer", "PhonePe", "Bengaluru",
+     "Lead Product Designer\n7+ years in product design. Lead a team of 4 designers: mentoring, hiring and running "
+     "design critiques. Strong stakeholder management with product and engineering. Figma, design systems."),
+    ("Lead Product Designer", "Swiggy", "Bengaluru",
+     "Lead Product Designer\n6+ years. Own design quality through design reviews and design ops. Mentor designers, "
+     "take part in hiring, align stakeholders on product strategy. User research and prototyping."),
+    ("Senior Product Designer", "Razorpay", "Bengaluru",
+     "Senior Product Designer\n4+ years of product design. Figma, prototyping, user research, accessibility. "
+     "Work with stakeholders across product and engineering; mentor junior designers."),
 ]
 
 
@@ -63,15 +73,8 @@ class Command(BaseCommand):
                 p.plan = plan
                 p.save()
             self.stdout.write(f"X-User-Id: {name} (or {u.pk})  plan={plan}")
-        # a recruiter: reviews proctoring flags and downloads proctoring reports (knxt: the interview.review capability)
-        r, _ = U.objects.get_or_create(username="recruiter", defaults={"email": "recruiter@example.com"})
-        if not r.is_staff:
-            r.is_staff = True
-            r.save(update_fields=["is_staff"])
-        self.stdout.write(f"X-User-Id: recruiter (or {r.pk})  reviewer")
-        # the Coach's learning-resource catalog and the Interview's MCQ bank are seeded by their own apps
+        # the Coach's learning-resource catalog is seeded by its own app
         call_command("seed_coach_catalog", verbosity=0)
-        call_command("seed_question_bank", verbosity=0)
         for title, company, loc, desc in JOBS:
             Job.objects.get_or_create(title=title, company=company, defaults={"location": loc, "description": desc})
         self.stdout.write(self.style.SUCCESS("seeded"))

@@ -8,6 +8,7 @@ gateway validates like a real one. Keyword rules stand in for the model's unders
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from collections.abc import Iterator
@@ -48,7 +49,7 @@ class FakeSpeech:
         return b""
 
     def synthesize_stream(self, model: str, text: str, language: str, voice: str | None,
-                          sample_rate: int = 24000) -> Iterator[bytes]:
+                          sample_rate: int = 16000) -> Iterator[bytes]:
         return iter(())
 
     def translate(self, model: str, text: str, source: str, target: str, voice: str | None) -> str:
@@ -73,92 +74,6 @@ class FakeProvider:
         words = ["Thanks", "for", "that.", "Here", "is", "the", "next", "question."]
         return iter([StreamPiece(text=w + " ") for w in words] + [StreamPiece(finish_reason="stop")])
 
-    # ---- AI Interview ---------------------------------------------------------------------------------------------
-    @staticmethod
-    def _interview_plan(p: dict[str, Any]) -> dict[str, Any]:
-        role = p.get("role", "the role")
-        base = [("your background and a project you are proud of", "behavioral"),
-                (f"the core technical skills for {role}", "technical"),
-                ("a hard problem you solved and how", "situational"),
-                (f"designing a feature as a {role}", "technical"),
-                ("working with a difficult teammate", "behavioral"),
-                ("testing and quality", "technical"), ("learning a new tool quickly", "behavioral"),
-                ("performance under load", "technical"), ("a mistake you learned from", "behavioral"),
-                ("prioritising competing work", "situational"), ("debugging production issues", "technical"),
-                ("your goals for the next two years", "behavioral")]
-        n = int(p.get("question_limit", 5))
-        return {"topics": [{"title": t, "kind": k} for t, k in base[:n]]}
-
-    @staticmethod
-    def _interview_question(p: dict[str, Any]) -> dict[str, Any]:
-        topic = (p.get("topic") or {}).get("title", "your experience")
-        reaction = "Thanks, that helps." if p.get("last_answer") else ""
-        return {"question": f"Tell me about {topic}.", "reaction": reaction}
-
-    @staticmethod
-    def _interview_evaluate(p: dict[str, Any]) -> dict[str, Any]:
-        answer = p.get("answer", "")
-        words = len(answer.split())
-        has_numbers = bool(re.search(r"\d", answer))
-        score = min(95.0, 35.0 + words * 1.5 + (15 if has_numbers else 0))
-        vague = words < 12
-        return {"score": round(score, 1), "summary": "Specific and structured." if not vague else "Too brief to judge.",
-                "strengths": ["concrete example"] if has_numbers else [],
-                "gaps": [] if has_numbers else ["add measurable results"],
-                "relevance": "off_topic" if re.search(r"\b(joke|lol|haha|banana)\b", answer.lower())
-                else "background" if re.search(r"\b(tv|someone else)\b", answer.lower()) else "relevant",
-                "next_move": "follow_up" if vague else "next",
-                "follow_up_question": "Could you give a concrete example?" if vague else "",
-                "reaction": "Thanks for walking me through that."}
-
-    @staticmethod
-    def _interview_turn(p: dict[str, Any]) -> dict[str, Any]:
-        said = str(p.get("transcript_so_far", "")).strip().lower()
-        if re.search(r"\b(repeat|rephrase|what do you mean|dobara)\b", said):
-            return {"state": "clarify", "say": "Sure. " + str(p.get("question", ""))}
-        if re.search(r"\b(let me think|one second|a moment|ek minute)\b", said):
-            return {"state": "need_time", "say": "Sure, take your time."}
-        if re.search(r"\b(tv|someone else|background)\b", said):
-            return {"state": "background", "say": ""}
-        if re.search(r"\b(and|so|because|but)[.,]?$", said):
-            return {"state": "incomplete", "say": ""}
-        return {"state": "complete", "say": ""}
-
-    @staticmethod
-    def _interview_mcq_generate(p: dict[str, Any]) -> dict[str, Any]:
-        topic, level = p.get("topic", "general"), p.get("difficulty", "medium")
-        start = len(p.get("exclude", []))
-        return {"items": [{"question": f"[{topic}] sample question {start + i + 1}?",
-                           "options": ["Option A", "Option B", "Option C", "Option D"], "correct_index": i % 4,
-                           "explanation": "Generated offline for testing.", "difficulty": level}
-                          for i in range(int(p.get("count", 3)))]}
-
-    @staticmethod
-    def _interview_answer_review(p: dict[str, Any]) -> dict[str, Any]:
-        answer = str(p.get("answer", ""))
-        words = len(answer.split())
-        base = min(90.0, 30.0 + words * 1.5 + (15 if re.search(r"\d", answer) else 0))
-        return {"addressed": "fully" if words >= 12 else "partly", "kind": "technical", "correctness": base,
-                "depth": base, "reasoning": base - 5, "structure": base, "evidence": base - 10, "clarity": base,
-                "key_points_covered": ["described their own work"], "key_points_missed": ["a measurable result"],
-                "red_flags": [], "evidence_quote": " ".join(answer.split()[:4]),
-                "stronger_answer": "Name the problem, what you did, and the measurable result.",
-                "verdict": "Clear and relevant." if words >= 12 else "Too brief to judge well."}
-
-    @staticmethod
-    def _interview_report(p: dict[str, Any]) -> dict[str, Any]:
-        n = len(p.get("answers", []))
-        jd = str(p.get("job_description", "")).strip()
-        return {"summary": f"You answered {n} questions for {p.get('role', 'the role')}. Concrete, measurable "
-                           "examples are the biggest gain now.",
-                "strengths": ["Question 1: engaged with the question"],
-                "improvements": ["End experience answers with a measurable result"],
-                "practice_topics": [p.get("role", "core skills")],
-                "jd_coverage": [{"requirement": "Python", "status": "shown", "evidence": "question 1"},
-                                {"requirement": "REST APIs", "status": "partly", "evidence": "mentioned only"}]
-                if jd else [],
-                "recommendation": "Getting there - more specific examples would make you ready."}
-
     # ---- AI Coach -------------------------------------------------------------------------------------------------
     INTERVIEW_SESSION = re.compile(r"\b(mock|voice|video|live)\s+interview\b|\b(conduct|start|run|take|do|begin)\b.{0,30}"
                                    r"\binterview\b|\b(mcq|quiz|assessment|test me)\b", re.I)
@@ -179,6 +94,21 @@ class FakeProvider:
         found = self.ROLE.search(text)
         return found.group(1).strip() if found else ""
 
+    PLAN_UPDATE = re.compile(r"\b(lighter|missed|this week|week \d+|start week|calendar|how ready|readiness|"
+                             r"pay|salary|benchmarks?)\b", re.I)
+    DRILL = re.compile(r"\b(drill|mock crit|role[- ]?play|pushback)\b|\bpractis?c?e\b.{0,30}\b(feedback|leadership|"
+                       r"stakeholder|crit)", re.I)
+    OUTREACH = re.compile(r"\b(referral|recommendation|shadow(?:ing)?|reach out|negotiat\w*|ask .{0,20} for)\b", re.I)
+    ARTIFACT = re.compile(r"\b(template|outline|checklist|critique doc|positioning brief|case study|30-60-90|"
+                          r"scorecard|story bank)\b", re.I)
+    GAPS = re.compile(r"\b(skill gaps?|gaps|what am i missing)\b", re.I)
+    ROLE_PLAN = re.compile(r"\b(?:plan|roadmap|path)\b.{0,12}?\b(?:to become|to move into|to be|into)\s+"
+                           r"(?:an? )?([A-Za-z][\w ]{2,30}?)(?:\s+(?:in|by|within)\b|[.,?!]|$)", re.I)
+    COMPANY = re.compile(r"\b(?:at|for)\s+([A-Z][\w]+)")
+    INTERVIEW_PREP = re.compile(r"\binterview\b(?:.{0,40}?\b(?:at|of|with)\s+(\w+))?.{0,30}?"
+                                r"\b(?:in|within)\s+(?:the\s+)?(?:next\s+)?(\d+)\s+days?\b", re.I)
+    SHOWN_GAPS = re.compile(r"gaps for \*\*([^*]+)\*\*", re.I)
+
     def _coach_route(self, p: dict[str, Any]) -> dict[str, Any]:
         text = p.get("candidate_message", "")
         target = (p.get("profile") or {}).get("target_role", "")
@@ -187,6 +117,51 @@ class FakeProvider:
 
         def add(cap: str, args: dict[str, Any], instruction: str = "") -> None:
             steps.append({"capability": cap, "instruction": instruction, "args_json": json.dumps(args)})
+
+        def single(cap: str, args: dict[str, Any]) -> dict[str, Any]:
+            add(cap, args)
+            return {"mode": "single", "steps": steps, "clarification": ""}
+
+        if self.DRILL.search(text):
+            kind = ("mock_crit" if re.search(r"\bcrit", text, re.I) else "stakeholder_pushback"
+                    if re.search(r"pushback|stakeholder", text, re.I) else "difficult_feedback"
+                    if re.search(r"feedback", text, re.I) else "leadership_interview")
+            return single("drill", {"kind": kind, "role": role})
+        if self.ARTIFACT.search(text):
+            return single("artifact", {"kind": text[:60], "role": role, "context": text[:200]})
+        if self.OUTREACH.search(text):
+            purpose = next((k for w, k in (("referral", "referral"), ("recommendation", "recommendation"),
+                                           ("shadow", "shadowing"), ("negotiat", "negotiation"))
+                            if w in text.lower()), "informational")
+            company = self.COMPANY.search(text)
+            return single("outreach", {"purpose": purpose, "company": company.group(1) if company else "",
+                                       "role": role})
+        if self.PLAN_UPDATE.search(text):
+            action = next((a for w, a in (("lighter", "lighten"), ("missed", "lighten"), ("calendar", "calendar"),
+                                          ("ready", "readiness"), ("pay", "benchmarks"), ("salary", "benchmarks"),
+                                          ("benchmark", "benchmarks"), ("start week", "start_week"))
+                           if w in text.lower()), "week")
+            n = re.search(r"week (\d+)", text, re.I)
+            return single("plan_update", {"action": action, **({"week": int(n.group(1))} if n else {})})
+        prep = self.INTERVIEW_PREP.search(text)
+        if prep:  # "I have an interview at Microsoft in 10 days": a day-by-day plan plus practice questions
+            shown = [m.group(1) for t in p.get("conversation") or [] if t.get("role") == "assistant"
+                     for m in self.SHOWN_GAPS.finditer(t.get("content", ""))]
+            role = (self._role(text) if self.KNOWN_ROLE.search(text) else "") or (shown[-1] if shown else target)
+            firm = (prep.group(1) or "").title()
+            due = dt.date.fromisoformat(p["today"]) + dt.timedelta(days=int(prep.group(2)))
+            add("roadmap", {"goal": f"{firm} {role} interview".strip(), "goal_type": "preparation",
+                            "company": firm, "role": role, "hours_per_week": 14, "target_date": due.isoformat()})
+            add("interview_qna", {"role": role, "topics": f"{firm} interview style", "count": 3})
+            return {"mode": "parallel", "steps": steps, "clarification": ""}
+        plan_role = self.ROLE_PLAN.search(text)
+        if plan_role:
+            goal = plan_role.group(1).strip().title()
+            add("skill_gaps", {"role": goal})
+            add("roadmap", {"goal": goal, "goal_type": "role"})
+            return {"mode": "sequential", "steps": steps, "clarification": ""}
+        if self.GAPS.search(text):
+            return single("skill_gaps", {"role": role})
 
         if self.RESUME_CHECK.search(text):
             add("resume_checker", {"target": role})
@@ -203,12 +178,7 @@ class FakeProvider:
         if self.INTERVIEW_SESSION.search(text):
             if not role:
                 return {"mode": "clarify", "steps": [], "clarification": "Which role should the interview be for?"}
-            channel = "video" if re.search(r"\bvideo\b", text, re.I) else (
-                "voice" if re.search(r"\b(voice|live)\b", text, re.I) else "text")
-            mode = "mcq" if re.search(r"\b(mcq|quiz|multiple choice)\b", text, re.I) else "conversational"
-            add("interview_launch", {"assessment_mode": mode, "interaction_channel": channel, "role": role,
-                                     "purpose": "assessment" if re.search(r"\bassessment\b", text, re.I)
-                                     else "practice", "question_limit": 5 if mode == "mcq" else 3})
+            add("interview_launch", {"role": role, "questions": 3})
         elif self.QNA.search(text):
             add("interview_qna", {"role": role, "count": 3})
         if not steps:
@@ -225,22 +195,126 @@ class FakeProvider:
         profile = p["tool_results"][0]["result"]
         role = profile.get("target_role") or "your next role"
         skills_ = ", ".join(s["name"] for s in profile.get("skills", [])[:3]) or "your core skills"
+        past = (profile.get("experience") or [{}])[0]
+        project = (profile.get("projects") or [{}])[0]
+        if profile.get("career_stage") == "fresher":
+            shown = f"your {project['title']} project" if project.get("title") else "a portfolio project"
+            built_on = f" As a fresher, lead with {shown} and apply to entry-level and internship roles."
+        elif past.get("title") and past.get("org"):
+            built_on = f" Your work as {past['title']} at {past['org']} is the strongest proof you have - lead with it."
+        else:
+            built_on = " Your profile doesn't list past roles yet, so this is general advice - add them for a closer fit."
         return _step(f"Given your background in {skills_}, the fastest route to {role} is to close the biggest skill "
-                     "gap first, then build one portfolio project that shows it. Next step: pick that project this "
-                     "week and give it 5 hours.")
+                     f"gap first, then build one portfolio project that shows it.{built_on} Next step: pick that "
+                     "project this week and give it 5 hours.")
 
     @staticmethod
     def _coach_roadmap(p: dict[str, Any]) -> dict[str, Any]:
         goal = p.get("goal", "the goal")
-        return {"steps": [
-            {"title": f"{goal} fundamentals", "objective": f"Understand the core ideas of {goal}.", "est_hours": 8,
-             "subtopics": ["basics", "terminology"], "milestone": "Explain the basics in your own words",
-             "skills": [goal]},
-            {"title": f"Hands-on {goal}", "objective": "Apply it in small exercises.", "est_hours": 12,
-             "subtopics": ["exercises"], "milestone": "Finish 10 exercises", "skills": [goal]},
-            {"title": f"{goal} project", "objective": "Build something real.", "est_hours": 15,
-             "subtopics": ["project"], "milestone": "Publish a small project", "skills": [goal]}],
-            "note": "Work through the steps in order; tick each milestone."}
+        gaps = [g["name"] for g in p.get("priority_gaps") or []]
+        if (p.get("days_available") or 99) <= 21:  # an interview in days: short practice-first stages
+            def task(title: str, kind: str, minutes: int, skill: str, artifact: str = "") -> dict[str, Any]:
+                return {"title": title, "kind": kind, "minutes": minutes, "skills": [skill],
+                        "leverage": "high" if kind in ("proof", "drill") else "medium", "needs_others": False,
+                        "artifact": artifact}
+            steps = [{"title": f"Interview-ready {gap}", "objective": f"Explain {gap} with your own work.",
+                      "est_hours": 2.5, "subtopics": [gap], "milestone": f"Answer a {gap} question aloud",
+                      "skills": [gap], "tasks": [task(f"Practise explaining {gap} aloud", "practice", 90, gap),
+                                                 task(f"Write a {gap} story from your projects", "proof", 60, gap)]}
+                     for gap in (gaps or [goal])[:3]]
+            steps.append({"title": "Mock interview and review", "objective": "Rehearse the full loop.",
+                          "est_hours": 2.5, "subtopics": ["mock"], "milestone": "One full mock interview",
+                          "skills": ["interviewing"],
+                          "tasks": [task("STAR stories from your roles", "proof", 60, "interviewing", "star_stories"),
+                                    task("Full mock interview", "drill", 90, "interviewing")]})
+            return {"steps": steps, "note": "One stage at a time; keep the last day light."}
+        if not gaps:  # a skill goal: three stages without tasks (the application derives them)
+            return {"steps": [
+                {"title": f"{goal} fundamentals", "objective": f"Understand the core ideas of {goal}.",
+                 "est_hours": 8, "subtopics": ["basics", "terminology"],
+                 "milestone": "Explain the basics in your own words", "skills": [goal]},
+                {"title": f"Hands-on {goal}", "objective": "Apply it in small exercises.", "est_hours": 12,
+                 "subtopics": ["exercises"], "milestone": "Finish 10 exercises", "skills": [goal]},
+                {"title": f"{goal} project", "objective": "Build something real.", "est_hours": 15,
+                 "subtopics": ["project"], "milestone": "Publish a small project", "skills": [goal]}],
+                "note": "Work through the steps in order; tick each milestone."}
+        artifacts = {"mentoring": "mentoring_plan", "hiring": "interview_scorecard",
+                     "design critique": "design_critique_doc", "stakeholder management": "stakeholder_map"}
+        steps = []
+        for gap in gaps[:5]:
+            low = gap.lower()
+            steps.append({"title": f"Build {gap}", "objective": f"Show {gap} at lead level.", "est_hours": 10,
+                          "subtopics": [gap], "milestone": f"A shareable {gap} artifact", "skills": [gap],
+                          "tasks": [
+                              {"title": f"Read how strong leads approach {gap}", "kind": "learn", "minutes": 120,
+                               "skills": [gap], "leverage": "low", "needs_others": False, "artifact": ""},
+                              {"title": f"Practise {gap} with a peer", "kind": "practice", "minutes": 120,
+                               "skills": [gap], "leverage": "medium", "needs_others": "crit" in low or
+                               "hiring" in low, "artifact": ""},
+                              {"title": f"Write your {gap} artifact", "kind": "proof", "minutes": 240,
+                               "skills": [gap], "leverage": "high", "needs_others": False,
+                               "artifact": artifacts.get(low, "")}]})
+        steps.append({"title": "Position and ask", "objective": "Turn the proof into conversations.",
+                      "est_hours": 4, "subtopics": ["positioning"], "milestone": "Two referral asks sent",
+                      "skills": gaps[:2], "tasks": [
+                          {"title": "Write your leadership positioning brief", "kind": "proof", "minutes": 90,
+                           "skills": gaps[:2], "leverage": "high", "needs_others": False,
+                           "artifact": "leadership_positioning_brief"},
+                          {"title": "Ask two people for a referral", "kind": "outreach", "minutes": 60,
+                           "skills": [], "leverage": "high", "needs_others": True, "artifact": ""}]})
+        return {"steps": steps, "note": "Close the top-ranked gaps first; every stage ends in proof."}
+
+    @staticmethod
+    def _coach_skill_gaps(p: dict[str, Any]) -> dict[str, Any]:
+        have = {s["name"].lower() for s in (p.get("profile") or {}).get("skills", [])}
+        lead = bool(re.search(r"\b(lead|manager|head|principal)\b", p.get("role", ""), re.I))
+        base = [("Mentoring", "leadership", 5), ("Hiring and interviewing", "leadership", 4),
+                ("Design critique", "leadership", 4), ("Stakeholder management", "communication", 5),
+                ("Design systems", "craft", 3)] if lead else [("System design", "craft", 4),
+                                                               ("Communication", "communication", 3)]
+        return {"gaps": [{"name": n, "category": c, "recruiter_importance": i,
+                          "current_level": "some" if n.lower() in have else "none",
+                          "why_recruiters_care": f"Leads are hired to raise the team's {n.lower()}.",
+                          "evidence_to_show": f"An artifact or story that shows {n.lower()}."} for n, c, i in base]}
+
+    @staticmethod
+    def _coach_artifact(p: dict[str, Any]) -> dict[str, Any]:
+        role = p.get("role") or "your target role"
+        return {"sections": [{"heading": s["heading"], "prompt": f"{s['prompt']} (as a {role})", "example": ""}
+                             for s in p["template"]["sections"]],
+                "extra_checklist": [f"Uses the words {role} postings use"]}
+
+    @staticmethod
+    def _coach_outreach(p: dict[str, Any]) -> dict[str, Any]:
+        company = p.get("company") or "[company]"
+        role = p.get("role") or "[role]"
+        ask = {"referral": f"refer me for the {role} role at {company}",
+               "recommendation": "write me a short recommendation",
+               "shadowing": "let me shadow one interview or critique",
+               "negotiation": "talk through the offer"}.get(p.get("purpose", ""), "have a 20-minute chat")
+        body = (f"Hi [Name], I'm moving toward {role} roles and admire the work at {company}. Would you be open "
+                f"to {ask}? Happy to send a short summary first - and no worries if not.")
+        return {"messages": [{"channel": c, "subject": f"Quick ask about {role}" if c == "email" else "",
+                              "body": body} for c in p.get("channels") or ["linkedin"]],
+                "follow_up": "Hi [Name], just bumping this in case it got buried - totally fine if now isn't good.",
+                "tips": ["Send on a weekday morning", "Attach your positioning brief"]}
+
+    @staticmethod
+    def _coach_drill_scenario(p: dict[str, Any]) -> dict[str, Any]:
+        return {"setting": f"You're the {p.get('role', 'lead')} in a review where the plan is being questioned.",
+                "counterpart": "Engineering manager", "goal": "Leave with an agreed decision.",
+                "opening": "Honestly, this design will take a quarter to build. Why should we do it now?"}
+
+    @staticmethod
+    def _coach_drill_feedback(p: dict[str, Any]) -> dict[str, Any]:
+        words = str(p.get("answer", "")).split()
+        quote = " ".join(words[:4])
+        score = 4 if len(words) >= 40 else 3
+        return {"scores": [{"dimension": d, "score": score, "quote": quote} for d in p["dimensions"]],
+                "went_well": ["You named the goal"], "improve": ["Offer a concrete trade-off"],
+                "stronger_response": "I hear the cost. If we ship the core flow first, we cut the build in half "
+                                     "and still test the riskiest part. Can we agree on that this week?",
+                "next_prompt": "" if p.get("last_turn") else "And if the data doesn't back you up?"}
 
     @staticmethod
     def _coach_qna_questions(p: dict[str, Any]) -> dict[str, Any]:

@@ -12,6 +12,12 @@ from ai_coach.models import CatalogResource
 from platform_core.host import skills
 
 
+def days_available(args: RoadmapArgs, today: dt.date | None = None) -> int | None:
+    if args.target_date is None:
+        return None
+    return max(1, (args.target_date - (today or dt.date.today())).days)
+
+
 def weeks_available(args: RoadmapArgs, today: dt.date | None = None) -> int | None:
     if args.target_date is None:
         return None

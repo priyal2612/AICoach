@@ -11,20 +11,27 @@ validation, ordering, context, launching and assembling - is deterministic code.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from ai_coach import prompts
 from ai_coach.application import context as ctx
 from ai_coach.application import interview_launcher
+from ai_coach.capabilities.artifacts import service as artifacts
+from ai_coach.capabilities.drills import service as drills
 from ai_coach.capabilities.guidance import agent as guidance
 from ai_coach.capabilities.interview_qna import service as interview_qna
+from ai_coach.capabilities.outreach import service as outreach
+from ai_coach.capabilities.plan import service as plan
 from ai_coach.capabilities.resume_builder import service as resume_builder
 from ai_coach.capabilities.resume_checker import service as resume_checker
 from ai_coach.capabilities.roadmap import service as roadmap
+from ai_coach.capabilities.skill_gaps import service as skill_gaps
 from ai_coach.domain.entities import CapabilityResult
 from ai_coach.models import Conversation, Message
 from ai_coach.orchestration import router
@@ -37,7 +44,8 @@ from platform_core.observability.tracing import span
 
 log = logging.getLogger("ai_coach")
 RUNNERS = {"guidance": guidance.run, "roadmap": roadmap.run, "interview_qna": interview_qna.run,
-           "resume_checker": resume_checker.run, "resume_builder": resume_builder.run}
+           "resume_checker": resume_checker.run, "resume_builder": resume_builder.run, "skill_gaps": skill_gaps.run,
+           "artifact": artifacts.run, "outreach": outreach.run, "drill": drills.run, "plan_update": plan.run}
 
 
 def _conversation(state: CoachState) -> Conversation:
@@ -50,7 +58,8 @@ def route(state: CoachState, config: RunnableConfig) -> CoachState:
                   message_id=state["message_id"])
     with span("coach.route", conversation=state["conversation_id"]) as fields:
         proposed = ai.generate(actor, prompts.ROUTE, {"candidate_message": state["message"], "profile": c["profile"],
-                                                      "conversation": c["conversation"]}, router.RoutePlan)
+                                                      "conversation": c["conversation"],
+                                                      "today": dt.date.today().isoformat()}, router.RoutePlan)
         plan = router.validate(proposed)
         fields.update(mode=plan["mode"], steps=",".join(s["capability"] for s in plan["steps"]))
     metrics.incr(f"coach.route.{plan['mode']}")
@@ -77,6 +86,10 @@ def _run(state: CoachState, config: RunnableConfig, step: dict[str, Any]) -> dic
         result = CapabilityResult(capability=capability, status="error",
                                   text=f"The {capability.replace('_', ' ')} step is unavailable right now ({e.code}); "
                                        "please try again in a moment.")
+    except ValidationError:  # the router's arguments didn't fit the capability: say so instead of a server error
+        log.warning("capability arguments invalid", extra={"capability": capability}, exc_info=True)
+        result = CapabilityResult(capability=capability, status="error",
+                                  text="I couldn't quite work out the details for that - could you say it another way?")
     return result.model_dump(mode="json")
 
 

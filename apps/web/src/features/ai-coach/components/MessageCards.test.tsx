@@ -7,23 +7,26 @@ const launch = {
   data: {
     launch_id: "L1",
     status: "proposed",
-    config: { role: "Backend Developer", assessment_mode: "conversational", interaction_channel: "text", purpose: "practice", question_limit: 3 },
-    credits: 1,
-    required_consents: [{ kind: "ai_processing", text: "My answers are evaluated by AI." }],
-    session_id: null,
+    config: { role: "Backend Developer", level: "mid-level", questions: 3, max_minutes: 30 },
+    interview_id: null,
     url: null,
   },
 };
 
 describe("the Coach's interview confirmation card", () => {
-  it("needs every consent before it confirms", () => {
+  it("confirms the open proposal", () => {
     const onDecide = vi.fn();
     render(<MessageCards cards={[launch]} pendingLaunch="L1" deciding={false} onDecide={onDecide} />);
-    const confirm = screen.getByRole("button", { name: "Confirm and create" });
-    expect(confirm).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(confirm);
-    expect(onDecide).toHaveBeenCalledWith("L1", true, ["ai_processing"]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and create" }));
+    expect(onDecide).toHaveBeenCalledWith("L1", true, []);
+  });
+
+  it("opens the service's join link in a new tab once launched", () => {
+    const launched = { type: "interview_launched", data: { ...launch.data, status: "launched", url: "https://interview.test/i/iv_1.s" } };
+    render(<MessageCards cards={[launched]} pendingLaunch={null} deciding={false} onDecide={vi.fn()} />);
+    const link = screen.getByRole("link", { name: "Open the interview" });
+    expect(link.getAttribute("href")).toBe("https://interview.test/i/iv_1.s");
+    expect(link.getAttribute("target")).toBe("_blank");
   });
 
   it("is closed when it is not the open proposal", () => {

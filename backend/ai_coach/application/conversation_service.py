@@ -17,7 +17,7 @@ from ai_coach.domain.entities import Card, ChatReply
 from ai_coach.models import Conversation, InterviewLaunch, Message
 from ai_coach.orchestration import graph as coach_graph
 from ai_coach.orchestration.output_assembler import assemble
-from platform_core.errors import Conflict, NotFound, ValidationFailed
+from platform_core.errors import Conflict, NotFound
 from platform_core.graph_runtime.checkpointing import deferred_writes
 from platform_core.graph_runtime.execution_config import run_config
 from platform_core.host import billing
@@ -88,10 +88,40 @@ def decide_launch(actor: ActorRef, conversation_id: UUID | str, launch_id: UUID 
         raise NotFound()
     if launch.status != InterviewLaunch.Status.PROPOSED:
         raise Conflict(f"This interview proposal is {launch.status}.")
-    missing = set(launch.required_consents) - set(consents)
-    if accept and missing:  # checked before the paused run continues, so a correction can still resume it
-        raise ValidationFailed(f"Please agree to: {', '.join(sorted(missing))}.")
     with deferred_writes(launch.thread_id):
         state = coach_graph.graph().invoke(Command(resume={"accept": accept, "consents": consents}),
                                            run_config(actor, thread_id=launch.thread_id, graph="coach"))
     return _reply(conversation, launch.message, state, since=state.get("shown", 0))
+
+
+def answer_intake(actor: ActorRef, conversation_id: UUID | str, goal: str, goal_type: str,
+                  answers: Any) -> ChatReply:
+    """The candidate tapped the intake chips (hours a week, target readiness) under a plan request: save the answers
+    for every later plan, then build the plan - with the gaps ranked earlier in this conversation, when there are
+    any - and post it to the chat as the Coach's reply. No router call: the request is already known."""
+    from ai_coach.capabilities.plan import intake
+    from ai_coach.capabilities.roadmap import service as roadmaps
+    from ai_coach.capabilities.roadmap.schemas import RoadmapArgs
+    from platform_core.host.context import get_snapshot
+
+    conversation = conversation_for(actor, conversation_id)
+    prefs = intake.save(actor, answers)
+    gaps: list[dict[str, Any]] = []
+    for m in conversation.messages.filter(role="assistant").order_by("-created_at")[:10]:
+        card = next((c for c in m.cards if c.get("type") == "skill_gaps"), None)
+        if card:
+            gaps = card["data"].get("gaps") or []
+            break
+    args = RoadmapArgs.model_validate({"goal": goal, "goal_type": goal_type, "hours_band": prefs.hours_band,
+                                       "readiness": prefs.readiness})
+    r = roadmaps.create(actor, args, get_snapshot(actor), gaps=gaps)
+    result = roadmaps.result(r)
+    with transaction.atomic():
+        Message.objects.create(conversation=conversation, role="user",
+                               content=f"{intake.label('hours_band', prefs.hours_band)} a week · "
+                                       f"{intake.label('readiness', prefs.readiness)}")
+        reply = Message.objects.create(conversation=conversation, role="assistant", content=result.text,
+                                       cards=[c.model_dump(mode="json") for c in result.cards],
+                                       trace=[{"capability": "roadmap"}])
+    return ChatReply(conversation_id=conversation.pk, message_id=reply.pk, text=result.text, cards=result.cards,
+                     mode="single", capabilities=["roadmap"])

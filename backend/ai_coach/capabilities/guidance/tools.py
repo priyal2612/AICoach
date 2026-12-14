@@ -8,13 +8,16 @@ from typing import Any
 from ai_coach.capabilities.roadmap.validators import resources_for
 from ai_coach.models import InterviewSummary, Roadmap
 from platform_core.host import jobs
-from platform_core.host.context import get_snapshot
+from platform_core.host.context import get_resume, get_snapshot
 from platform_core.llm.prompts import tool_spec
 from platform_core.security.actor import ActorRef, user_id
 
 _S: dict[str, Any] = {"type": "string"}
 SPECS = [
-    tool_spec("get_profile", "The candidate's current profile facts (skills, years, roles)."),
+    tool_spec("get_profile", "The candidate's profile: headline, current and target role, years, education, skills, "
+                             "about, past roles with what they did, projects and certifications."),
+    tool_spec("get_resume", "The candidate's full resume text, for detail the profile summary leaves out (exact "
+                            "bullets, tools used, results)."),
     tool_spec("search_jobs", "Search open platform jobs by keywords.", {"query": _S}, ["query"]),
     tool_spec("get_job", "One platform job by id.", {"job_id": _S}, ["job_id"]),
     tool_spec("my_roadmaps", "The candidate's learning roadmaps with progress."),
@@ -31,6 +34,9 @@ def executor(actor: ActorRef):
         try:
             if name == "get_profile":
                 return get_snapshot(actor)
+            if name == "get_resume":
+                text = get_resume(actor)
+                return {"resume": text} if text else {"resume": "", "note": "no resume on file"}
             if name == "search_jobs":
                 return {"jobs": [{"id": j.id, "title": j.title, "company": j.company, "location": j.location}
                                  for j in jobs.search(actor, str(args["query"]))]}

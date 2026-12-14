@@ -122,7 +122,7 @@ class SpeechProvider(Protocol):
                    sample_rate: int = 8000) -> bytes: ...
 
     def synthesize_stream(self, model: str, text: str, language: str, voice: str | None,
-                          sample_rate: int = 24000) -> Iterator[bytes]:
+                          sample_rate: int = 16000) -> Iterator[bytes]:
         """`text` (already in `language`) as raw 16-bit mono PCM pieces, yielded as the provider makes them."""
         ...
 

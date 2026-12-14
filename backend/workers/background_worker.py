@@ -1,7 +1,7 @@
 """Background jobs. Arguments are ids only; each job re-reads state, so a retry or a late run is safe.
 
 settings.BACKGROUND_MODE decides how enqueue() runs one:
-* celery - task.delay() on the `ai` queue (production: `celery -A config worker -Q ai`);
+* celery - task.delay() on the `ai` queue (`celery -A config worker -Q ai`);
 * thread - a small in-process pool, so local runs need no broker and the request still returns at once;
 * inline - right away, in the caller (tests).
 """

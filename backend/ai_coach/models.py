@@ -1,12 +1,12 @@
-"""AI Coach's own records. Interview data is not here: the Coach keeps only the ids of sessions it launched and the
-limited summaries AI Interview authorises (InterviewSummary).
+"""AI Coach's own records. Interview data is not here: interviews run in the separate AI Interview service, and the
+Coach keeps only the ids and join links of the interviews it launched and a short summary of each (InterviewSummary).
 
     Conversation / Message   the chat, with each reply's cards and trace
-    InterviewLaunch          a proposed interview awaiting the candidate's confirmation, then the session it created
+    InterviewLaunch          a proposed interview awaiting the candidate's confirmation, then the interview it created
     Roadmap / RoadmapStep    learning roadmaps (links only from the verified CatalogResource list)
     ResumeCheck              a resume evaluation against goals or a job description
     ResumeDraft              a built or improved resume, with its truthfulness check
-    InterviewSummary         the authorised summary of an interview the candidate completed
+    InterviewSummary         the summary of an interview the candidate completed (from the service's webhook)
 """
 
 from __future__ import annotations
@@ -50,11 +50,10 @@ class InterviewLaunch(BaseModel):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="launches")
     message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="launches")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PROPOSED)
-    config = models.JSONField()  # the proposed InterviewConfig
-    credits = models.IntegerField(default=0)
-    required_consents = models.JSONField(default=list)
+    config = models.JSONField()  # the proposed InterviewRequest
     thread_id = models.CharField(max_length=120)  # the graph run waiting for the confirmation
-    session_id = models.UUIDField(null=True, blank=True)  # the AI Interview session it created (an id only)
+    session_id = models.CharField(max_length=64, blank=True, default="")  # the service's interview_id (iv_...)
+    join_url = models.URLField(max_length=500, blank=True)  # where the candidate takes the interview
     error = models.CharField(max_length=200, blank=True)
 
 
@@ -84,6 +83,13 @@ class Roadmap(BaseModel):
     feasible = models.BooleanField(default=True)  # does the plan fit before the target date?
     note = models.CharField(max_length=300, blank=True)
     prompt_version = models.CharField(max_length=16, default="v1")
+    # the career plan (capabilities/plan): intake answers, when week 1 started, the ranked gaps it targets and the
+    # roles its readiness is measured against
+    hours_band = models.CharField(max_length=8, blank=True)  # 2-3 | 4-6 | 7+
+    readiness = models.CharField(max_length=8, blank=True)  # 3m | 6m | none
+    started_on = models.DateField(null=True, blank=True)
+    gaps = models.JSONField(default=list)  # [{name, category, priority, weight, ...}] from skill_gaps
+    target_roles = models.JSONField(default=list)  # [{title, requirements: [{name, weight}]}]
 
     KNXT_PERSONAL_DATA = True
 
@@ -137,7 +143,7 @@ class ResumeDraft(BaseModel):
 
 class InterviewSummary(BaseModel):
     user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name="coach_interview_summaries")
-    session_id = models.UUIDField(unique=True)
+    session_id = models.CharField(max_length=64, unique=True)  # the service's interview_id
     conversation = models.ForeignKey(Conversation, null=True, blank=True, on_delete=models.SET_NULL)
     role = models.CharField(max_length=120)
     assessment_mode = models.CharField(max_length=16)
@@ -145,5 +151,81 @@ class InterviewSummary(BaseModel):
     strengths = models.JSONField(default=list)
     improvements = models.JSONField(default=list)
     practice_topics = models.JSONField(default=list)
+
+    KNXT_PERSONAL_DATA = True
+
+
+class RoadmapTask(BaseModel):
+    """One concrete piece of a stage, placed in a week: something to learn, practise, prove, ask for or drill."""
+
+    class Kind(models.TextChoices):
+        LEARN = "learn"
+        PRACTICE = "practice"
+        PROOF = "proof"  # an artifact that shows a skill (it moves readiness most)
+        OUTREACH = "outreach"
+        DRILL = "drill"
+
+    class Status(models.TextChoices):
+        TODO = "todo"
+        DONE = "done"
+        SKIPPED = "skipped"  # dropped by "make it lighter"
+        BLOCKED = "blocked"  # waiting on someone (a crit, shadowing): a fallback micro-task stands in
+
+    roadmap = models.ForeignKey(Roadmap, on_delete=models.CASCADE, related_name="tasks")
+    step = models.ForeignKey(RoadmapStep, on_delete=models.CASCADE, related_name="tasks")
+    order = models.IntegerField()
+    week = models.IntegerField()
+    title = models.CharField(max_length=200)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.LEARN)
+    minutes = models.IntegerField()
+    skills = models.JSONField(default=list)
+    leverage = models.CharField(max_length=6, default="medium")  # low | medium | high: how much it moves readiness
+    needs_others = models.BooleanField(default=False)  # depends on someone else (blocked -> fallback micro-task)
+    artifact = models.CharField(max_length=40, blank=True)  # an artifact template kind, for proof tasks
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.TODO)
+    note = models.CharField(max_length=300, blank=True)  # why it moved or was dropped; the proof link when done
+    replaces = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="fallbacks")
+
+    class Meta:
+        ordering = ["week", "order"]
+
+
+class CalendarBlock(BaseModel):
+    """A 45-60 minute focus session for one or more tasks, at a time that fits the candidate's week."""
+
+    roadmap = models.ForeignKey(Roadmap, on_delete=models.CASCADE, related_name="blocks")
+    week = models.IntegerField()
+    starts_at = models.DateTimeField()  # UTC
+    minutes = models.IntegerField()
+    title = models.CharField(max_length=200)
+    task_ids = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["starts_at"]
+
+
+class CoachPreferences(BaseModel):
+    """The intake answers, reused by every plan: weekly hours, target readiness and when the candidate studies."""
+
+    user = models.OneToOneField(USER, on_delete=models.CASCADE, related_name="coach_preferences")
+    hours_band = models.CharField(max_length=8, default="4-6")
+    readiness = models.CharField(max_length=8, default="6m")
+    days = models.JSONField(default=list)  # weekday numbers (0 = Monday); empty = chosen from the hours band
+    time_of_day = models.CharField(max_length=10, default="evening")  # morning | lunch | evening
+    timezone = models.CharField(max_length=60, default="Asia/Kolkata")
+
+    KNXT_PERSONAL_DATA = True
+
+
+class DrillSession(BaseModel):
+    """A practice drill: a mock critique, stakeholder pushback or leadership interview, with feedback per answer."""
+
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name="coach_drills")
+    kind = models.CharField(max_length=24)  # stakeholder_pushback | design_critique | leadership_interview | ...
+    role = models.CharField(max_length=120)
+    scenario = models.JSONField(default=dict)  # {setting, counterpart, goal}
+    turns = models.JSONField(default=list)  # [{prompt, answer, feedback}]
+    status = models.CharField(max_length=10, default="active")  # active | done
+    overall = models.FloatField(null=True, blank=True)
 
     KNXT_PERSONAL_DATA = True

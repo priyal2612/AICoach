@@ -31,7 +31,16 @@ class Profile(BaseModel):
     location = models.CharField(max_length=120, blank=True)
     skills = models.JSONField(default=list)  # [{"name", "level", "evidence"}]
     resume_text = models.TextField(blank=True)
+    resume_name = models.CharField(max_length=200, blank=True)  # the uploaded file's name
     plan = models.CharField(max_length=20, default="free")
+    # where they are: "fresher" (student or graduate, no full-time job yet) | "experienced" | "" (not said)
+    career_stage = models.CharField(max_length=12, blank=True)
+    current_company = models.CharField(max_length=120, blank=True)
+    graduation_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    # what they have done, as they entered it (or as read from the resume, then checked by them):
+    # [{"title", "org", "start", "end", "current", "summary"}] - internships count as experience
+    experience = models.JSONField(default=list, blank=True)
+    projects = models.JSONField(default=list, blank=True)
 
     KNXT_PERSONAL_DATA = True
 

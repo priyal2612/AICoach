@@ -75,7 +75,7 @@ export function QnaPage() {
   const [practice, setPractice] = useState({ question: "", answer: "" });
   return (
     <>
-      <PageHead title="Interview Q&A" sub="Practice questions with sample answers, and feedback on your own answers. For a timed or scored session, use AI Interview." />
+      <PageHead title="Interview Q&A" sub="Practice questions with sample answers, and feedback on your own answers. For a live, scored mock interview, ask the Coach to set one up." />
       <Card className="mb-6">
         <form
           className="grid gap-3 sm:grid-cols-4"

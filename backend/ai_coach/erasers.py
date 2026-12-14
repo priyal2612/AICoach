@@ -4,9 +4,18 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from ai_coach.models import Conversation, InterviewSummary, ResumeCheck, ResumeDraft, Roadmap
+from ai_coach.models import (
+    CoachPreferences,
+    Conversation,
+    DrillSession,
+    InterviewSummary,
+    ResumeCheck,
+    ResumeDraft,
+    Roadmap,
+)
 
-PERSONAL = [Conversation, Roadmap, ResumeCheck, ResumeDraft, InterviewSummary]
+# a roadmap's tasks and calendar blocks go with it
+PERSONAL = [Conversation, Roadmap, ResumeCheck, ResumeDraft, InterviewSummary, CoachPreferences, DrillSession]
 
 
 def erase(user_id: UUID | None) -> dict[str, int]:

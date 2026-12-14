@@ -2,8 +2,8 @@ from django.apps import AppConfig
 
 
 class AiCoachConfig(AppConfig):
-    """AI Coach: career guidance, roadmaps, interview Q&A prep, resume checking and building. Starts AI Interview
-    sessions only through ai_interview.public. Registers its AI tasks and event handlers at startup."""
+    """AI Coach: career guidance, roadmaps, interview Q&A prep, resume checking and building. Starts interviews in
+    the separate AI Interview service over HTTP (integrations/interview_client.py). Registers its prompts at startup."""
 
     name = "ai_coach"
     label = "ai_coach"
@@ -11,6 +11,6 @@ class AiCoachConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self) -> None:
-        from ai_coach import handlers, prompts  # noqa: F401 - handlers register their subscriptions
+        from ai_coach import prompts
 
         prompts.register()

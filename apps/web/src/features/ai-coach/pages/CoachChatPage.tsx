@@ -2,21 +2,44 @@
 // The Coach chat: one conversation at a time, each reply with its cards. The router decides which capabilities
 // run; an interview is only created after the candidate confirms on its card.
 import { useEffect, useRef, useState } from "react";
+import { ProfileStatus, useProfile } from "@/features/profile";
 import { friendly } from "@/shared/api/client";
 import { Badge, Button, ErrorNote, Markdown, PageHead, TextArea } from "@/shared/components/ui";
 import { coachApi } from "../api/coach-api";
 import { MessageCards } from "../components/MessageCards";
 import { useConversation, useConversations, useDecideLaunch, useSendMessage } from "../hooks/use-coach";
 
-const STARTERS = [
-  "What should I focus on to become a backend developer?",
-  "Make me a roadmap to learn SQL, 5 hours a week",
-  "Review my resume and conduct a backend mock interview",
-  "Give me interview questions for a data analyst role",
-];
+const STARTERS = {
+  fresher: [
+    "How do I get my first job with my projects?",
+    "Which internships should I apply for?",
+    "Make me a 3-month plan to be job-ready",
+    "Review my resume for an entry-level role",
+    "Give me interview questions for freshers in my field",
+    "Conduct a mock interview for an entry-level role",
+  ],
+  experienced: [
+    "What should I highlight from my experience for my next role?",
+    "Make a plan to get to the next level",
+    "Ask for a referral at a company I want to join",
+    "Run a stakeholder pushback drill",
+    "What should I be paid in my target role?",
+    "Review my resume and conduct a mock interview",
+  ],
+  "": [
+    "Make a plan to become a Design Lead",
+    "Make me a roadmap to learn SQL, 5 hours a week",
+    "Ask for a referral at Swiggy for Lead Product Designer",
+    "Run a stakeholder pushback drill",
+    "Give me a one-page design critique doc template",
+    "Review my resume and conduct a backend mock interview",
+  ],
+};
 
 export function CoachChatPage() {
   const conversations = useConversations();
+  const profile = useProfile();
+  const starters = STARTERS[profile.data?.career_stage ?? ""];
   const [id, setId] = useState<string | null>(null);
   const convo = useConversation(id);
   const send = useSendMessage();
@@ -59,13 +82,14 @@ export function CoachChatPage() {
   return (
     <div className="flex gap-6">
       <section className="min-w-0 flex-1">
-        <PageHead title="AI Coach" sub="Career guidance, roadmaps, interview preparation and resume help. Ask for an interview and I'll set one up in AI Interview.">
+        <PageHead title="AI Coach" sub="Career guidance, multi-week plans, proof templates, ask scripts, drills, interview preparation and resume help. Ask for an interview and I'll set one up in AI Interview.">
           <Button variant="ghost" onClick={newChat}>New chat</Button>
         </PageHead>
+        <ProfileStatus />
         <div className="space-y-4">
           {messages.length === 0 && (
             <div className="flex flex-wrap gap-2">
-              {STARTERS.map((s) => (
+              {starters.map((s) => (
                 <button key={s} onClick={() => submit(s)} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
                   {s}
                 </button>
@@ -83,6 +107,9 @@ export function CoachChatPage() {
                   onDecide={(launchId, accept, consents) =>
                     decide.mutateAsync({ launchId, accept, consents }).catch((e) => setError(friendly(e)))
                   }
+                  conversationId={id ?? undefined}
+                  onSay={submit}
+                  onReply={() => convo.refetch()}
                 />
               )}
             </div>

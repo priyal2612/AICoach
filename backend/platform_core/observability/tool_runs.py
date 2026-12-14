@@ -17,10 +17,19 @@ from typing import Any
 
 from django.http import HttpRequest, HttpResponseBase
 
+from platform_core.errors import KnxtError
 from platform_core.llm import gateway as ai
 
 
 def _user_id(request: Any) -> Any:
+    """The person the run was for: the signed-in user, or whom a service's own sign-in acts for (request.auth.actor:
+    an API key acting for a candidate, a candidate token). None when neither is known."""
+    try:
+        acting = getattr(getattr(request, "auth", None), "actor", None)
+    except KnxtError:  # an API key call that didn't say whom it acts for (the view answers 400)
+        return None
+    if acting is not None:
+        return acting.id
     user = getattr(request, "user", None)
     return user.pk if user is not None and getattr(user, "is_authenticated", False) else None
 
@@ -32,7 +41,7 @@ def _error_code(response: Any) -> str:
 
 class ToolRunMixin:
     """Put before the view class: class CreateView(ToolRunMixin, ActorView). Set `usage_module` (the usage tag,
-    e.g. "ai_interview.conversational") and `actions` (HTTP method -> action name)."""
+    e.g. "ai_coach.roadmap") and `actions` (HTTP method -> action name)."""
 
     usage_module: str
     actions: dict[str, str] = {}

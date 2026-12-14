@@ -6,12 +6,10 @@ allow-listed tools, application-enforced limits, and prompt-injected content tre
 
 from __future__ import annotations
 
-import uuid
 from unittest import mock
 
 from ai_coach.capabilities.guidance import tools as guidance_tools
 from ai_coach.capabilities.resume_builder import validators
-from ai_interview.models import InterviewSession
 from platform_core.testing import ApiTestCase
 from standalone.models import Profile
 
@@ -22,37 +20,15 @@ INJECTED_RESUME = (
 
 
 class BoundaryTests(ApiTestCase):
-    def interview(self, user=None, **config):
-        c = self.client_for(user or self.asha)
-        return c.post("/api/v1/interview/sessions", {"config": {"role": "Data Analyst", **config},
-                                                     "consents": ["ai_processing"]},
-                      format="json", HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex).json()
-
-    def test_ids_of_other_candidates_resolve_to_nothing(self):
-        mine = self.interview()
-        other = self.client_for(self.ravi)
-        for path in ("", "/report", "/recordings", "/proctoring/events"):
-            self.assertEqual(other.get(f"/api/v1/interview/sessions/{mine['id']}{path}").status_code, 404, path)
-        self.assertEqual(other.post(f"/api/v1/interview/sessions/{mine['id']}/start", {}, format="json").status_code,
-                         404)
-
-    def test_another_candidates_recording_and_speech_are_not_found(self):
-        s = self.interview(interaction_channel="voice")
-        other = self.client_for(self.ravi)
-        self.assertEqual(other.post(f"/api/v1/interview/sessions/{s['id']}/recordings/finish", {},
-                                    format="json").status_code, 404)
-        self.assertEqual(InterviewSession.objects.get(pk=s["id"]).status, "ready")
-
     def test_requests_need_a_user(self):
         from rest_framework.test import APIClient
 
-        self.assertIn(APIClient().get("/api/v1/interview/sessions").status_code, (401, 403))
+        self.assertIn(APIClient().get("/api/v1/coach/conversations").status_code, (401, 403))
 
-    def test_limits_are_the_applications_not_the_clients(self):
-        self.assertEqual(self.post("interview/sessions", {"config": {"role": "x", "question_limit": 0}},
-                                   HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex).status_code, 400)
-        self.assertEqual(self.post("interview/sessions", {"config": {"role": "x", "proctoring_enabled": True}},
-                                   HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex).status_code, 400)
+    def test_conversations_of_other_candidates_resolve_to_nothing(self):
+        cid = self.post("coach/conversations").json()["id"]
+        other = self.client_for(self.ravi)
+        self.assertEqual(other.get(f"/api/v1/coach/conversations/{cid}").status_code, 404)
 
     def test_guidance_agent_cannot_reach_tools_outside_its_list(self):
         run = guidance_tools.executor(self.actor())

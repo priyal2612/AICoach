@@ -1,8 +1,7 @@
 "use client";
-// The hand-off to AI Interview: nothing is created until the candidate confirms the configuration, the credits and
-// the consents here. Then the session opens in the AI Interview pages.
-import Link from "next/link";
-import { useState } from "react";
+// The hand-off to the AI Interview service: nothing is created until the candidate confirms here. Then the interview
+// opens in the service's own page (a new tab, with the microphone and camera); recording and proctoring consent is
+// asked there.
 import { Badge, Button, Card } from "@/shared/components/ui";
 import type { LaunchCard } from "../types";
 
@@ -15,40 +14,26 @@ export function InterviewConfirmationCard({
   pending: boolean;
   onDecide?: (accept: boolean, consents: string[]) => void;
 }) {
-  const [agreed, setAgreed] = useState<string[]>([]);
   const c = card.config;
   const open = card.status === "proposed" && onDecide;
-  const allAgreed = card.required_consents.every((r) => agreed.includes(r.kind));
   return (
     <Card className="border-indigo-200">
-      <h3 className="mb-2 font-semibold">Start an interview?</h3>
+      <h3 className="mb-2 font-semibold">Start a mock interview?</h3>
       <div className="mb-3 flex flex-wrap gap-2 text-sm">
         <Badge tone="indigo">{c.role}</Badge>
-        <Badge>{c.assessment_mode}</Badge>
-        <Badge>{c.interaction_channel}</Badge>
-        <Badge>{c.purpose}</Badge>
-        <Badge>{c.question_limit} questions</Badge>
-        <Badge tone="amber">
-          {card.credits} credit{card.credits === 1 ? "" : "s"}
-        </Badge>
+        <Badge>{c.level}</Badge>
+        {c.company && <Badge>{c.company}</Badge>}
+        <Badge>{c.questions} questions</Badge>
+        <Badge>up to {c.max_minutes} min</Badge>
       </div>
       {open ? (
         <>
-          <fieldset className="mb-3 space-y-2">
-            <legend className="mb-1 text-sm font-medium">Please agree to continue</legend>
-            {card.required_consents.map((r) => (
-              <label key={r.kind} className="flex gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={agreed.includes(r.kind)}
-                  onChange={(e) => setAgreed(e.target.checked ? [...agreed, r.kind] : agreed.filter((k) => k !== r.kind))}
-                />
-                {r.text}
-              </label>
-            ))}
-          </fieldset>
+          <p className="mb-3 text-sm text-slate-600">
+            It is a live voice interview in AI Interview. You will need a microphone; the page asks before it records or
+            uses your camera.
+          </p>
           <div className="flex gap-2">
-            <Button disabled={!allAgreed || pending} onClick={() => onDecide(true, agreed)}>
+            <Button disabled={pending} onClick={() => onDecide(true, [])}>
               Confirm and create
             </Button>
             <Button variant="ghost" disabled={pending} onClick={() => onDecide(false, [])}>
@@ -71,9 +56,14 @@ export function InterviewLaunchedCard({ card }: { card: LaunchCard }) {
         It runs in AI Interview; the summary comes back to this chat when you finish.
       </p>
       {card.url && (
-        <Link href={card.url} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white">
+        <a
+          href={card.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
+        >
           Open the interview
-        </Link>
+        </a>
       )}
     </Card>
   );

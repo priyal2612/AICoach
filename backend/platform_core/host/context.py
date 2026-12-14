@@ -11,20 +11,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from platform_core.host import profiles, skills
+from platform_core.host import profiles, resume_parse, skills
 from platform_core.security.actor import ActorRef
 
 RESUME_CHARS = 12000
 
 
 def get_snapshot(actor: ActorRef) -> dict[str, Any]:
+    """The profile facts, free text redacted (a pay line can sit in an about or a role description)."""
     snap = profiles.get_snapshot(actor).model_dump()
     snap["headline"] = skills.redact(snap["headline"])
+    snap["about"] = skills.redact(snap["about"])
+    for key in ("experience", "projects", "certifications"):
+        for item in snap[key]:
+            item["summary"] = skills.redact(item["summary"])
     return snap
 
 
 def get_resume(actor: ActorRef) -> str:
-    return skills.redact(profiles.get_resume_text(actor))[:RESUME_CHARS]
+    """The resume text for a model: without the name line and contact lines, emails, phones and pay redacted."""
+    return skills.redact(resume_parse.strip_identity(profiles.get_resume_text(actor)))[:RESUME_CHARS]
 
 
 def build(actor: ActorRef, query: str = "", with_resume: bool = False) -> dict[str, Any]:

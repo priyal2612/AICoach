@@ -7,7 +7,7 @@ Call these outside transaction.atomic(); every provider call writes a UsageRecor
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager
 from typing import Any
 
@@ -71,9 +71,26 @@ def speech_to_text_native(actor: ActorRef, audio: bytes, language: str) -> Trans
 
 
 def text_to_speech_stream(actor: ActorRef, text: str, language: str, voice: str | None = None,
-                          sample_rate: int = 24000) -> Iterator[bytes]:
+                          sample_rate: int = 16000) -> Iterator[bytes]:
     """`text`, already in `language`, as raw 16-bit mono PCM pieces at `sample_rate`, yielded as they are made."""
     return gateway.text_to_speech_stream(actor, text, language, voice, sample_rate)
+
+
+async def speech_to_text_realtime(actor: ActorRef, language: str, prompt: str = "",
+                                  keyterms: Sequence[str] = ()) -> Any:
+    """A realtime transcriber (async): stream 16 kHz PCM in; speech start/end (Sarvam's VAD, unless
+    SARVAM_STT_ENDPOINTING=manual), partial and final text out (providers/realtime.py)."""
+    return await gateway.speech_to_text_realtime(actor, language, prompt, keyterms)
+
+
+def realtime_endpointing() -> str:
+    """"vad" or "manual": who ends an utterance on the realtime transcriber."""
+    return gateway.realtime_endpointing()
+
+
+def record_realtime_usage(actor: ActorRef, audio_ms: int) -> None:
+    """Record a realtime listening session's streamed audio as speech-to-text usage."""
+    gateway.record_realtime_usage(actor, audio_ms)
 
 
 # Usage and cost per conversation (standalone; knxt reads its own UsageRecords and billing).

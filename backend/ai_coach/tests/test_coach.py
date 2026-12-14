@@ -1,17 +1,20 @@
 """AI Coach on the offline fake provider: routing modes, capabilities and their validators, the confirmed hand-off
-to AI Interview, and the interview.completed summary coming back."""
+to the AI Interview service (mocked: no network in tests), and its signed interview.completed webhook coming back."""
 
 from __future__ import annotations
 
-import uuid
+import hashlib
+import hmac
+import json
+import time
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 
+from ai_coach.integrations.interview_client import InterviewUnavailable, Launch
 from ai_coach.models import InterviewLaunch, InterviewSummary, Message, ResumeDraft, Roadmap
 from ai_coach.orchestration import router
-from ai_interview.models import InterviewSession
 from platform_core.testing import ApiTestCase
 from standalone.models import Profile
 
@@ -71,7 +74,7 @@ class RoutingTests(CoachTestCase):
 
     @override_settings(AI_COACH_MAX_PARALLEL=1)
     def test_parallel_falls_back_to_sequential_when_disabled(self):
-        r = self.say("Make a roadmap for SQL and give me interview questions for data analyst")
+        r = self.say("Make a roadmap for SQL with 5 hours a week and give me interview questions for data analyst")
         self.assertEqual(r["mode"], "sequential")
         self.assertEqual({c["type"] for c in r["cards"]}, {"roadmap", "qna"})
 
@@ -123,44 +126,87 @@ class CapabilityValidatorTests(CoachTestCase):
         self.assertEqual(Roadmap.objects.count(), 3)
 
 
+class FakeInterviewService:
+    def __init__(self) -> None:
+        self.started: list[dict] = []
+
+    def start(self, request, *, candidate, resume_text="", metadata=None):
+        self.started.append({"request": request, "candidate": candidate, "metadata": metadata})
+        return Launch(interview_id="iv_0123456789abcdef", join_url="https://interview.test/i/iv_0123456789abcdef.s",
+                      status="created")
+
+
+def signed(body: dict, secret: str = "hook-secret") -> tuple[bytes, str]:  # noqa: S107
+    raw = json.dumps(body).encode()
+    t = int(time.time())
+    return raw, f"t={t},v1=" + hmac.new(secret.encode(), f"{t}.".encode() + raw, hashlib.sha256).hexdigest()
+
+
+@override_settings(AI_COACH_INTERVIEW_WEBHOOK_SECRET="hook-secret")
 class InterviewHandoffTests(CoachTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.service = FakeInterviewService()
+        patcher = mock.patch("ai_coach.application.interview_launcher.client", return_value=self.service)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def decide(self, launch, accept=True):
+        return self.post(f"coach/conversations/{self.cid}/launches/{launch}", {"accept": accept})
+
+    def webhook(self, body, secret="hook-secret"):  # noqa: S107
+        raw, sig = signed(body, secret)
+        return self.client.post("/api/v1/coach/interview-webhook", raw, content_type="application/json",
+                                HTTP_X_AI_INTERVIEW_SIGNATURE=sig)
+
+    def completed(self, **meta):
+        return {"event": "interview.completed", "interview_id": "iv_0123456789abcdef",
+                "data": {"interview_id": "iv_0123456789abcdef", "role": "Backend Developer", "mock": True,
+                         "metadata": {"source": "coach", "user_id": str(self.asha.pk),
+                                      "coach_conversation": self.cid, **meta},
+                         "report": {"overall": 72.5, "strengths": ["clear structure"],
+                                    "improvements": ["add measurable results"], "practice_topics": ["caching"]}}}
+
     def test_review_then_mock_interview_is_confirmed_launched_and_summarised(self):
         r = self.say("Review my resume and conduct a backend mock interview")
         self.assertEqual((r["mode"], r["capabilities"]), ("sequential", ["resume_checker", "interview_launch"]))
         self.assertEqual([c["type"] for c in r["cards"]], ["resume_check", "interview_confirmation"])
-        self.assertTrue(r["awaiting_confirmation"])
-        self.assertFalse(InterviewSession.objects.exists(), "nothing is created before the candidate confirms")
+        self.assertEqual(self.service.started, [], "nothing is created before the candidate confirms")
         launch = r["awaiting_confirmation"]
-        bad = self.post(f"coach/conversations/{self.cid}/launches/{launch}", {"accept": True, "consents": []})
-        self.assertEqual(bad.status_code, 400)
-        ok = self.post(f"coach/conversations/{self.cid}/launches/{launch}",
-                       {"accept": True, "consents": ["ai_processing"]}).json()
+        ok = self.decide(launch).json()
         card = ok["cards"][0]["data"]
-        session = InterviewSession.objects.get(pk=card["session_id"])
-        self.assertEqual((session.source, session.status, session.role), ("coach", "ready", "Backend Developer"))
-        self.assertEqual(session.source_ref, f"coach_conversation:{self.cid}")
-        again = self.post(f"coach/conversations/{self.cid}/launches/{launch}", {"accept": True,
-                                                                                "consents": ["ai_processing"]})
-        self.assertEqual(again.status_code, 409)
+        self.assertEqual(card["url"], "https://interview.test/i/iv_0123456789abcdef.s")
+        sent = self.service.started[0]
+        self.assertEqual((sent["request"].role, sent["request"].mock), ("Backend Developer", True))
+        self.assertEqual(sent["metadata"]["coach_conversation"], self.cid)
+        self.assertEqual(InterviewLaunch.objects.get(pk=launch).session_id, "iv_0123456789abcdef")
+        self.assertEqual(self.decide(launch).status_code, 409)
 
-        # the candidate takes the interview in AI Interview; the summary comes back to this conversation
-        s = self.post(f"interview/sessions/{session.pk}/start").json()
-        q = s["current_question"]
-        while q:
-            q = self.post(f"interview/sessions/{session.pk}/answers", {"turn_id": q["turn_id"], "text": LONG},
-                          HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex).json()["next_question"]
-        summary = InterviewSummary.objects.get(session_id=session.pk)
-        self.assertEqual(str(summary.conversation_id), self.cid)
+        # the candidate takes the interview in the service; its webhook brings the summary back to this chat
+        self.assertEqual(self.webhook(self.completed()).status_code, 204)
+        self.assertEqual(self.webhook(self.completed()).status_code, 204)  # redelivered: no second message
+        summary = InterviewSummary.objects.get(session_id="iv_0123456789abcdef")
+        self.assertEqual((str(summary.conversation_id), summary.overall), (self.cid, 72.5))
         last = Message.objects.filter(conversation_id=self.cid).last()
         self.assertEqual(last.cards[0]["type"], "interview_summary")
         self.assertIn("interview is done", last.content)
+        self.assertEqual(Message.objects.filter(content__contains="interview is done").count(), 1)
+
+    def test_webhook_needs_a_valid_signature(self):
+        self.assertEqual(self.webhook(self.completed(), secret="wrong").status_code, 401)
+        self.assertFalse(InterviewSummary.objects.exists())
+
+    def test_webhook_cannot_post_into_another_candidates_conversation(self):
+        theirs = self.client_for(self.ravi).post("/api/v1/coach/conversations", {}, format="json").json()["id"]
+        self.webhook(self.completed(coach_conversation=theirs))
+        self.assertIsNone(InterviewSummary.objects.get().conversation_id)
+        self.assertFalse(Message.objects.filter(conversation_id=theirs).exists())
 
     def test_declining_creates_nothing(self):
         r = self.say("Start a voice interview for Data Analyst")
-        out = self.post(f"coach/conversations/{self.cid}/launches/{r['awaiting_confirmation']}",
-                        {"accept": False}).json()
+        out = self.decide(r["awaiting_confirmation"], accept=False).json()
         self.assertIn("haven't set anything up", out["text"])
-        self.assertFalse(InterviewSession.objects.exists())
+        self.assertEqual(self.service.started, [])
         self.assertEqual(InterviewLaunch.objects.get().status, "declined")
 
     def test_a_new_message_closes_an_open_proposal(self):
@@ -168,11 +214,15 @@ class InterviewHandoffTests(CoachTestCase):
         self.say("Actually, what should I learn first?")
         self.assertEqual(InterviewLaunch.objects.get(pk=r["awaiting_confirmation"]).status, "declined")
 
-    def test_unavailable_interview_type_is_explained_not_launched(self):
-        r = self.say("Give me a voice MCQ quiz for Python")
-        self.assertIn("can't set up", r["text"])
-        self.assertIsNone(r["awaiting_confirmation"])
+    def test_service_down_is_explained_not_launched(self):
+        r = self.say("Start a mock interview for Data Analyst")
+        with mock.patch.object(self.service, "start", side_effect=InterviewUnavailable("connection refused")):
+            out = self.decide(r["awaiting_confirmation"]).json()
+        self.assertIn("couldn't create the interview", out["text"])
+        self.assertEqual(InterviewLaunch.objects.get().status, "failed")
 
+
+class ScopeTests(CoachTestCase):
     def test_drafts_never_leave_the_candidates_scope(self):
         self.post("coach/resume/drafts", {"mode": "improve"})
         other = self.client_for(self.ravi).get("/api/v1/coach/resume/drafts").json()

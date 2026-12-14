@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class QnaArgs(BaseModel):
@@ -16,6 +16,22 @@ class QnaArgs(BaseModel):
     count: int = Field(default=5, ge=1, le=12)
     question: str = Field(default="", max_length=600, description="set to get feedback on an answer to this question")
     answer: str = Field(default="", max_length=6000, description="the candidate's practice answer to improve")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _tolerant(cls, data: object) -> object:
+        """The router's arguments are a model's words: an unknown focus becomes mixed (its words go to topics) and an
+        unknown seniority mid, instead of failing the whole reply."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        focus = str(data.get("focus") or "mixed").strip().lower()
+        if focus not in ("mixed", "technical", "behavioral", "hr", "situational"):
+            data["topics"] = ", ".join(x for x in (str(data.get("topics") or ""), focus) if x)[:300]
+            data["focus"] = "mixed"
+        if str(data.get("seniority") or "mid").strip().lower() not in ("junior", "mid", "senior"):
+            data["seniority"] = "mid"
+        return data
 
 
 class QAItem(BaseModel):

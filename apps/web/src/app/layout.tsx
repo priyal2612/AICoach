@@ -4,7 +4,7 @@ import { AppShell } from "@/shared/components/AppShell";
 import "./globals.css";
 import { Providers } from "./providers";
 
-export const metadata: Metadata = { title: "KonnectNXT Career AI", description: "AI Coach and AI Interview" };
+export const metadata: Metadata = { title: "KonnectNXT Career AI", description: "AI Coach" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

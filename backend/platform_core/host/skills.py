@@ -35,6 +35,21 @@ SKILL_DATA = {
     "algorithms": ([], ["data structures"], []),
     "devops": (["ci/cd", "cicd"], ["linux", "git"], ["docker", "kubernetes"]),
     "communication": ([], [], []),
+    # design and leadership (product design lead tracks)
+    "product design": (["ux design", "ui/ux", "ux/ui", "interaction design"], [], ["user research", "figma"]),
+    "figma": ([], [], ["prototyping", "design systems"]),
+    "prototyping": (["prototypes"], [], ["figma"]),
+    "user research": (["ux research", "usability testing"], [], ["product design"]),
+    "design systems": (["design system"], ["product design"], ["figma"]),
+    "design critique": (["design crit", "design crits", "design reviews", "design review"], ["product design"], []),
+    "design ops": (["designops", "design operations"], [], ["design critique"]),
+    "accessibility": (["a11y", "wcag"], [], ["product design"]),
+    "mentoring": (["mentorship", "coaching designers", "mentor"], [], ["people management"]),
+    "hiring": (["hiring and interviewing", "interviewing", "recruiting"], [], ["people management"]),
+    "people management": (["team management", "managing a team", "line management"], [], ["mentoring", "hiring"]),
+    "stakeholder management": (["stakeholder alignment", "cross-functional collaboration", "stakeholders"], [],
+                               ["communication"]),
+    "product strategy": (["design strategy", "roadmapping"], [], ["stakeholder management"]),
 }
 
 _ALIAS = {}

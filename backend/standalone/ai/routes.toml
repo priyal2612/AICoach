@@ -1,4 +1,4 @@
-# AI task routing for AI Coach and AI Interview (format of knxt/ai/routes.toml). Every task runs on settings.LLM_DEFAULT_MODEL
+# AI task routing for AI Coach (format of knxt/ai/routes.toml). Every task runs on settings.LLM_DEFAULT_MODEL
 # (openai/gpt-6-luna in knxt) unless routed elsewhere here. Copy the task blocks into knxt/ai/routes.toml when the modules move.
 
 # Model families. Standalone runs on Gemini (GEMINI_API_KEY): with only that key, LLM_DEFAULT_MODEL is
@@ -8,6 +8,11 @@
 enabled = true
 
 [models."gemini/*"]
+enabled = true
+
+# Sarvam 105B (Sarvam's chat API; SARVAM_API_KEY): the standalone default since 3 Dec 2026 (LLM_DEFAULT_MODEL).
+# NOT yet approved for knxt: switching this family on there needs Karan's recorded approval (AI-06) first.
+[models."sarvam/*"]
 enabled = true
 
 # Every task runs on settings.LLM_DEFAULT_MODEL (openai/gpt-6-luna, as knxt). max_output_tokens includes any
@@ -47,31 +52,22 @@ max_output_tokens = 6000
 effort = "medium"
 max_output_tokens = 6000
 
-# ---- AI Interview (ai_interview/prompts.py)
-[tasks.interview_plan]  # once per interview, while the candidate waits to start: no extended thinking
-effort = "none"
+[tasks.coach_skill_gaps]
+effort = "low"
+max_output_tokens = 3500
+
+[tasks.coach_artifact]
+effort = "low"
 max_output_tokens = 3000
 
-[tasks.interview_question]  # on the live path: keep it fast
-effort = "none"
-max_output_tokens = 2000
+[tasks.coach_outreach]
+effort = "low"
+max_output_tokens = 3000
 
-[tasks.interview_turn]  # voice: has the candidate finished? on the live path, tiny
+[tasks.coach_drill_scenario]  # the candidate waits for it: keep it quick
 effort = "none"
 max_output_tokens = 1500
 
-[tasks.interview_evaluate]  # on the live path (the candidate is waiting): a quick evaluation, no extended
-effort = "none"             # thinking; the thorough, reasoned evaluation is the background report
-max_output_tokens = 2500
-
-[tasks.interview_mcq_generate]  # only when the reviewed bank runs short
-effort = "low"
-max_output_tokens = 4500
-
-[tasks.interview_answer_review]  # background, one per answer of a finished interview
+[tasks.coach_drill_feedback]
 effort = "low"
 max_output_tokens = 3000
-
-[tasks.interview_report]  # background
-effort = "medium"
-max_output_tokens = 6000

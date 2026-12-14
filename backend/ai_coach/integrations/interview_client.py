@@ -1,108 +1,122 @@
-"""The Coach's adapter to AI Interview. The Coach never imports Interview internals or reads its tables:
+"""The Coach's adapter to the AI Interview service (the separate AiInterview project). The Coach never runs an
+interview itself: it asks the service for one over HTTP and sends the candidate to the join link it returns.
 
-* InProcessInterviewClient - same deployment: calls ai_interview.public directly (the default).
-* HttpInterviewClient - separate deployment: the same calls over Interview's authenticated HTTP API, forwarding the
-  candidate's credentials (standalone: the dev header; knxt: the user's access token).
+    POST {AI_COACH_INTERVIEW_URL}/v1/interviews   Authorization: Bearer {AI_COACH_INTERVIEW_API_KEY}
+      -> {interview_id, join_url, status, expires_at, status_url, report_url}
 
-Both pass only a validated configuration and stable ids - never the Coach conversation. settings.
-AI_COACH_INTERVIEW_CLIENT picks one.
+When the interview is finished the service POSTs `interview.completed` to the Coach's webhook
+(/api/v1/coach/interview-webhook), signed with AI_COACH_INTERVIEW_WEBHOOK_SECRET; verify_webhook() checks it.
+
+Only a validated request goes out: the role and options the candidate confirmed, their first name and the Coach's own
+ids in `metadata` - never the conversation.
 """
 
 from __future__ import annotations
 
-from typing import Any, Protocol
-from uuid import UUID
+import hashlib
+import hmac
+import json
+import time
+from typing import Any, Literal
 
 import requests
 from django.conf import settings
+from pydantic import BaseModel, ConfigDict, Field
 
-from ai_interview import public as interview
 from platform_core.errors import KnxtError
-from platform_core.security.actor import ActorRef
 
-InterviewConfig = interview.InterviewConfig
-InterviewPreview = interview.InterviewPreview
-SessionView = interview.SessionView
-ReportSummary = interview.ReportSummary
+Level = Literal["fresher", "junior", "mid-level", "senior"]
 
 
-class InterviewClient(Protocol):
-    def preview(self, actor: ActorRef, config: InterviewConfig) -> InterviewPreview: ...
+class InterviewRequest(BaseModel):
+    """The part of the service's POST /v1/interviews body the Coach sets (AiInterview/ai_interview/models.py)."""
 
-    def create(self, actor: ActorRef, config: InterviewConfig, *, consents: list[str], idempotency_key: str,
-               source_ref: str) -> SessionView: ...
+    model_config = ConfigDict(extra="forbid")
 
-    def report_summary(self, actor: ActorRef, session_id: UUID) -> ReportSummary | None: ...
+    role: str = Field(min_length=1, max_length=120)
+    level: Level = "mid-level"
+    company: str = Field(default="", max_length=120)
+    mock: bool = True  # the Coach only sets up practice interviews
+    questions: int = Field(default=4, ge=1, le=10)
+    focus: str = Field(default="", max_length=300)
+    language: Literal["en-IN", "hi-IN", "auto"] = "en-IN"
+    max_minutes: int = Field(default=30, ge=3, le=90)
 
-    def url(self, session_id: UUID) -> str: ...
 
+class Launch(BaseModel):
+    """What POST /v1/interviews returns."""
 
-class InProcessInterviewClient:
-    def preview(self, actor: ActorRef, config: InterviewConfig) -> InterviewPreview:
-        return interview.preview_interview(actor, config)
+    model_config = ConfigDict(extra="ignore")
 
-    def create(self, actor: ActorRef, config: InterviewConfig, *, consents: list[str], idempotency_key: str,
-               source_ref: str) -> SessionView:
-        return interview.create_interview(actor, interview.CreateInterview(
-            config=config, consents=consents, idempotency_key=idempotency_key, source="coach",  # type: ignore[arg-type]
-            source_ref=source_ref))
-
-    def report_summary(self, actor: ActorRef, session_id: UUID) -> ReportSummary | None:
-        return interview.get_report_summary(actor, session_id)
-
-    def url(self, session_id: UUID) -> str:
-        return interview.interview_url(session_id)
+    interview_id: str
+    join_url: str
+    status: str
+    expires_at: str = ""
 
 
 class InterviewUnavailable(KnxtError):
     status, code, title = 503, "interview_unavailable", "AI Interview is not reachable right now"
 
 
-class HttpInterviewClient:
-    """For a separate Interview deployment. Same contracts, over HTTP with timeouts; errors map to KnxtError."""
+class InterviewError(KnxtError):
+    status, code, title = 502, "interview_error", "AI Interview refused the request"
 
-    def __init__(self, base_url: str | None = None, timeout_s: float = 10) -> None:
+
+class InterviewClient:
+    def __init__(self, base_url: str | None = None, api_key: str | None = None, timeout_s: float = 15) -> None:
         self.base = (base_url or settings.AI_COACH_INTERVIEW_URL).rstrip("/")
+        self.api_key = api_key if api_key is not None else settings.AI_COACH_INTERVIEW_API_KEY
         self.timeout = timeout_s
 
-    def _headers(self, actor: ActorRef, key: str = "") -> dict[str, str]:
-        headers = {"X-User-Id": str(actor.id)}  # knxt: "Authorization: Bearer <the user's access token>"
-        if key:
-            headers["Idempotency-Key"] = key
-        return headers
-
-    def _call(self, method: str, path: str, actor: ActorRef, key: str = "", body: Any = None) -> Any:
+    def _call(self, method: str, path: str, body: Any = None) -> Any:
+        if not self.api_key:
+            raise InterviewUnavailable("AI_COACH_INTERVIEW_API_KEY is not set")
         try:
-            r = requests.request(method, f"{self.base}/{path}", json=body, headers=self._headers(actor, key),
-                                 timeout=self.timeout)
+            r = requests.request(method, f"{self.base}{path}", json=body, timeout=self.timeout,
+                                 headers={"Authorization": f"Bearer {self.api_key}"})
         except requests.RequestException as e:
             raise InterviewUnavailable(str(e)[:200]) from None
         if r.status_code >= 400:
-            data = r.json() if r.headers.get("content-type", "").startswith("application") else {}
-            err = KnxtError(data.get("detail", r.reason))
-            err.status, err.code = r.status_code, data.get("code", "interview_error")  # type: ignore[misc]
-            raise err
+            try:
+                err = r.json()["error"]
+            except (ValueError, KeyError, TypeError):
+                err = {"code": "http_error", "message": r.reason}
+            raise InterviewError(f"{err.get('code', '')}: {err.get('message', '')}"[:200])
         return r.json() if r.content else None
 
-    def preview(self, actor: ActorRef, config: InterviewConfig) -> InterviewPreview:
-        return InterviewPreview.model_validate(self._call("POST", "sessions/preview", actor,
-                                                          body=config.model_dump(mode="json")))
+    def start(self, request: InterviewRequest, *, candidate: dict[str, str], resume_text: str = "",
+              metadata: dict[str, str] | None = None) -> Launch:
+        body: dict[str, Any] = {**request.model_dump(mode="json"), "candidate": candidate,
+                                "candidate_sees_report": True, "metadata": metadata or {}}
+        if resume_text:
+            body["resume_text"] = resume_text[:60000]
+        if settings.AI_COACH_PUBLIC_URL:
+            body["webhook_url"] = f"{settings.AI_COACH_PUBLIC_URL.rstrip('/')}/api/v1/coach/interview-webhook"
+        return Launch.model_validate(self._call("POST", "/v1/interviews", body))
 
-    def create(self, actor: ActorRef, config: InterviewConfig, *, consents: list[str], idempotency_key: str,
-               source_ref: str) -> SessionView:
-        body = {"config": config.model_dump(mode="json"), "consents": consents, "source": "coach",
-                "source_ref": source_ref}
-        return SessionView.model_validate(self._call("POST", "sessions", actor, idempotency_key, body))
-
-    def report_summary(self, actor: ActorRef, session_id: UUID) -> ReportSummary | None:
-        data = self._call("GET", f"sessions/{session_id}/summary", actor)
-        return ReportSummary.model_validate(data) if data else None
-
-    def url(self, session_id: UUID) -> str:
-        return interview.interview_url(session_id)
+    def report(self, interview_id: str) -> dict[str, Any]:
+        return self._call("GET", f"/v1/interviews/{interview_id}/report")  # type: ignore[no-any-return]
 
 
 def client() -> InterviewClient:
-    if settings.AI_COACH_INTERVIEW_CLIENT == "http":
-        return HttpInterviewClient()
-    return InProcessInterviewClient()
+    return InterviewClient()
+
+
+def webhook_secret() -> str:
+    return settings.AI_COACH_INTERVIEW_WEBHOOK_SECRET or settings.AI_COACH_INTERVIEW_API_KEY
+
+
+def verify_webhook(body: bytes, signature: str, secret: str, tolerance_s: int = 300) -> dict[str, Any]:
+    """The event, after checking X-AI-Interview-Signature (t=<unix>,v1=HMAC-SHA256(secret, "<t>." + body)).
+    Raises ValueError when it doesn't match or is older than `tolerance_s`. Same rule as the service's client.py."""
+    parts = dict(p.split("=", 1) for p in signature.split(",") if "=" in p)
+    try:
+        ts = int(parts["t"])
+    except (KeyError, ValueError):
+        raise ValueError("bad signature header") from None
+    good = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    if not secret or not hmac.compare_digest(good, parts.get("v1", "")):
+        raise ValueError("signature mismatch")
+    if abs(time.time() - ts) > tolerance_s:
+        raise ValueError("signature too old")
+    return json.loads(body)  # type: ignore[no-any-return]

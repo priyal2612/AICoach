@@ -18,7 +18,7 @@ import math
 import random
 import time
 import wave
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -31,6 +31,7 @@ from pydantic import BaseModel, ValidationError
 
 from standalone.ai import pricing, providers, redaction, registry, routing, schemas
 from standalone.ai.errors import AIOutputInvalid, AIRefused, AIUnavailable
+from standalone.ai.providers import realtime
 from standalone.ai.providers.base import ChatRequest, ChatResult, ProviderError, StreamPiece, Usage
 from standalone.contracts import ActorRef, Transcript
 from standalone.core.errors import KnxtError
@@ -47,8 +48,8 @@ CONVERSATION_LANGUAGE = "en-IN"
 CHAT_ROLES = {"system", "user", "assistant"}
 def _speech_models() -> dict[str, str]:
     """The Sarvam models, from settings (SARVAM_STT_MODEL, SARVAM_TTS_MODEL, SARVAM_TRANSLATE_MODEL)."""
-    return {"stt": f"sarvam/{getattr(settings, 'SARVAM_STT_MODEL', 'saaras:v3')}",
-            "tts": f"sarvam/{getattr(settings, 'SARVAM_TTS_MODEL', 'bulbul:v3')}",
+    return {"stt": f"sarvam/{getattr(settings, 'SARVAM_STT_MODEL', 'saaras:v4')}",
+            "tts": f"sarvam/{getattr(settings, 'SARVAM_TTS_MODEL', 'bulbul:v4-flash')}",
             "translate": f"sarvam/{getattr(settings, 'SARVAM_TRANSLATE_MODEL', 'mayura:v1')}"}
 _sleep = time.sleep
 usage_log = logging.getLogger("standalone.ai.usage")
@@ -157,20 +158,26 @@ def text_to_speech(actor: ActorRef, text: str, language: str, voice: str | None 
     return audio
 
 
+def stt_mode(language: str) -> str:
+    """The live interview's transcript mode: plain transcription for English, codemix for Hindi/Hinglish (Devanagari,
+    with English terms in Latin script)."""
+    return "transcribe" if (language or "en").lower().startswith("en") else "codemix"
+
+
 def speech_to_text_native(actor: ActorRef, audio: bytes, language: str) -> Transcript:
     """What was said, in the language it was said in (English terms kept as spoken): the live interview."""
     if not audio:
         return Transcript(text="", language=language)
     model = _speech_models()["stt"]
     with Ledger(actor, "speech", "speech_to_text") as ledger:
-        heard = ledger.attempt(model, lambda p: p.transcribe(_bare(model), audio, language, "codemix"),
+        heard = ledger.attempt(model, lambda p: p.transcribe(_bare(model), audio, language, stt_mode(language)),
                                providers.get_speech(), SPEECH_TRIES)
         ledger.add_usage(model, Usage(units=audio_seconds(audio), audio_ms=audio_ms(audio)))
     return Transcript(text=heard.text, language=heard.language or language)
 
 
 def text_to_speech_stream(actor: ActorRef, text: str, language: str, voice: str | None = None,
-                          sample_rate: int = 24000) -> Iterator[bytes]:
+                          sample_rate: int = 16000) -> Iterator[bytes]:
     """`text`, already written in `language` (no translation), as raw 16-bit mono PCM pieces as they are made. The
     request is opened (and retried) on the first next(); usage is written when the stream ends or is closed."""
     text = text.strip()
@@ -414,3 +421,40 @@ class Ledger:
         usd = usd or Decimal(0)
         entry.cost_usd += usd
         entry.cost_inr += pricing.to_inr(usd)
+
+
+# --------------------------------------------------------------------------- realtime speech to text (async)
+def realtime_stt_model() -> str:
+    """saaras:v4 by default: true code-mixed text (Phase 0: "Django में एक REST API", not "जैंगो में ...")."""
+    return f"sarvam/{getattr(settings, 'SARVAM_STT_REALTIME_MODEL', 'saaras:v4')}"
+
+
+def realtime_endpointing() -> str:
+    """"vad" (Sarvam decides when an utterance ends) or "manual" (the caller does): SARVAM_STT_ENDPOINTING."""
+    return "manual" if getattr(settings, "SARVAM_STT_ENDPOINTING", "vad") == "manual" else "vad"
+
+
+async def speech_to_text_realtime(actor: ActorRef, language: str, prompt: str = "",
+                                  keyterms: Sequence[str] = ()) -> realtime.RealtimeTranscriber:
+    """A realtime transcriber for one listening session (providers/realtime.py): finals in `language` (stt_mode),
+    utterances ended by Sarvam's VAD or by the caller (realtime_endpointing). `prompt` and `keyterms` help it with
+    the interview's subject and words. AIUnavailable when it can't connect - the caller falls back to uploading the
+    audio. Record what it used with record_realtime_usage() when the session ends."""
+    try:
+        return await realtime.open_realtime(
+            _bare(realtime_stt_model()), language, stt_mode(language), endpointing=realtime_endpointing(),
+            silence_ms=int(getattr(settings, "SARVAM_VAD_SILENCE_MS", 800)),
+            vad_threshold=float(getattr(settings, "SARVAM_VAD_THRESHOLD", 0.3)), prompt=prompt, keyterms=keyterms)
+    except ProviderError:
+        log.warning("realtime speech to text unavailable", exc_info=True)
+        raise AIUnavailable() from None
+
+
+def record_realtime_usage(actor: ActorRef, audio_ms: int) -> None:
+    """The streamed audio of one listening session as a speech-to-text usage record (Sarvam bills per second)."""
+    if audio_ms <= 0:
+        return
+    model = realtime_stt_model()
+    with Ledger(actor, "speech", "speech_to_text_realtime") as ledger:
+        ledger.entries.setdefault(model, Entry(model=model, provider=providers.get_speech().name))
+        ledger.add_usage(model, Usage(units=-(-audio_ms // 1000), audio_ms=audio_ms))

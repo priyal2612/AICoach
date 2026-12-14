@@ -17,8 +17,8 @@ from platform_core.observability.tracing import TRACE_ID
 from standalone.ai.gateway import usage_ref
 
 log = logging.getLogger("standalone.requests")
-OBJECT = re.compile(r"/api/v1/(?:coach|interview)/(?P<kind>[a-z-]+)/(?P<id>[0-9a-f]{8}-[0-9a-f-]{27})")
-KINDS = {"sessions": "interview", "conversations": "conversation", "roadmaps": "roadmap",
+OBJECT = re.compile(r"/api/v1/coach/(?P<kind>[a-z-]+)/(?P<id>[0-9a-f]{8}-[0-9a-f-]{27})")
+KINDS = {"conversations": "conversation", "roadmaps": "roadmap",
          "resume-reviews": "resume_review", "resumes": "resume"}
 
 

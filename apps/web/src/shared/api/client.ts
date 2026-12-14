@@ -1,4 +1,4 @@
-// One fetch wrapper for both features: the signed-in user (standalone: the X-User-Id dev header), JSON bodies,
+// One fetch wrapper for the app: the signed-in user (standalone: the X-User-Id dev header), JSON bodies,
 // Idempotency-Key on mutations that need it, and problem+json errors thrown as ApiError with the API's `code`.
 import { currentUser } from "@/shared/user";
 
@@ -29,18 +29,17 @@ export function newKey(): string {
   return crypto.randomUUID();
 }
 
-// `form` sends multipart (audio answers, recording pieces) instead of a JSON body. `keepalive` lets a small request
-// finish after the page navigates or closes (the last proctoring batch). `as` signs the request in as another
-// standalone user (the recruiter pages use the seeded "recruiter"); knxt has real sign-in instead.
-type Options = { method?: string; body?: unknown; form?: FormData; idempotencyKey?: string; accept?: string; keepalive?: boolean; as?: string };
+// `form` sends multipart (a resume upload) instead of a JSON body. `keepalive` lets a small request finish after the
+// page navigates or closes. `as` signs the request in as another standalone user; knxt has real sign-in instead.
+type Options = { method?: string; body?: unknown; form?: FormData; idempotencyKey?: string; accept?: string; keepalive?: boolean; as?: string; signal?: AbortSignal };
 
-export async function rawFetch(path: string, { method = "GET", body, form, idempotencyKey, accept = "application/json", keepalive, as }: Options = {}): Promise<Response> {
+export async function rawFetch(path: string, { method = "GET", body, form, idempotencyKey, accept = "application/json", keepalive, as, signal }: Options = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: accept, "X-User-Id": as ?? currentUser() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   let res: Response;
   try {
-    res = await fetch(`/api/v1/${path}`, { method, headers, keepalive, body: form ?? (body === undefined ? undefined : JSON.stringify(body)) });
+    res = await fetch(`/api/v1/${path}`, { method, headers, keepalive, signal, body: form ?? (body === undefined ? undefined : JSON.stringify(body)) });
   } catch {
     throw new ApiError(0, "api_unreachable", FRIENDLY.api_unreachable);
   }

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import tomllib
-import uuid
 from pathlib import Path
 
 import pytest
@@ -14,9 +13,6 @@ from django.test import TestCase
 from ai_coach import erasers as coach_erasers
 from ai_coach import exporters as coach_exporters
 from ai_coach import prompts as coach_prompts
-from ai_interview import erasers as interview_erasers
-from ai_interview import exporters as interview_exporters
-from ai_interview import prompts as interview_prompts
 from platform_core.llm.fake_provider import task_input
 from platform_core.messaging.events import dispatch_pending, publish, subscribe
 from platform_core.models import OutboxEvent
@@ -24,16 +20,15 @@ from platform_core.testing import ApiTestCase
 from standalone.ai import gateway, registry, routing, schemas
 from standalone.ai.providers.base import ChatRequest
 
-TEMPLATES = {**coach_prompts.templates(), **interview_prompts.templates()}
+TEMPLATES = coach_prompts.templates()
 ROUTES = Path(routing.__file__).with_name("routes.toml")
 
 
-def test_every_task_is_registered_routed_and_owned_by_one_app():
-    assert not set(coach_prompts.templates()) & set(interview_prompts.templates())
+def test_every_task_is_registered_and_routed():
     assert set(TEMPLATES) <= set(registry.registered())
     routed = set(tomllib.loads(ROUTES.read_text(encoding="utf-8"))["tasks"])
     assert set(TEMPLATES) == routed
-    assert all(t.startswith(("coach_", "interview_")) for t in TEMPLATES)
+    assert all(t.startswith("coach_") for t in TEMPLATES)
 
 
 @pytest.mark.parametrize("task", sorted(TEMPLATES))
@@ -91,17 +86,13 @@ class OutboxTests(TestCase):
 
 
 class ErasureTests(ApiTestCase):
-    def test_export_then_erase_both_apps(self):
+    def test_export_then_erase(self):
         cid = self.post("coach/conversations").json()["id"]
-        self.post(f"coach/conversations/{cid}/messages", {"text": "I want to learn SQL"})
-        sid = self.post("interview/sessions", {"config": {"role": "Data Analyst"}, "consents": ["ai_processing"]},
-                        HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex).json()["id"]
+        self.post(f"coach/conversations/{cid}/messages", {"text": "I want to learn SQL, 4 hours a week"})
+        self.post(f"coach/conversations/{cid}/messages", {"text": "Run a stakeholder pushback drill"})
         coach_dump = coach_exporters.export(self.asha.pk)
-        interview_dump = interview_exporters.export(self.asha.pk)
-        self.assertTrue(coach_dump["conversations"][0]["messages"] and coach_dump["roadmaps"])
-        self.assertEqual(interview_dump["interviews"][0]["id"], sid)
-        json.dumps([coach_dump, interview_dump], default=str)
+        self.assertTrue(coach_dump["conversations"][0]["messages"] and coach_dump["roadmaps"] and coach_dump["drills"])
+        json.dumps(coach_dump, default=str)
         self.assertGreater(coach_erasers.erase(self.asha.pk)["ai_coach.Conversation"], 0)
-        self.assertEqual(interview_erasers.erase(self.asha.pk)["ai_interview.InterviewSession"], 1)
-        self.assertEqual(coach_exporters.export(self.asha.pk)["roadmaps"], [])
-        self.assertEqual(interview_exporters.export(self.asha.pk)["interviews"], [])
+        after = coach_exporters.export(self.asha.pk)
+        self.assertEqual((after["roadmaps"], after["drills"]), ([], []))

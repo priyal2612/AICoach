@@ -1,5 +1,5 @@
 "use client";
-// The frame both features share: a collapsible sidebar (AI Coach, AI Interview). Collapsed, it is a narrow rail of
+// The app's frame: a collapsible sidebar with the AI Coach's pages. Collapsed, it is a narrow rail of
 // icons (labels as tooltips); the choice is remembered in this browser. The POC has no sign-in: everyone is the guest.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -13,17 +13,15 @@ const ICON: Record<string, string> = {
   map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14",
   qna: "M9.1 9a3 3 0 1 1 4.2 2.7c-.8.4-1.3 1.2-1.3 2.1V15m0 3h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z",
   resume: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6m-6 4h6",
-  interview: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 9a7 7 0 0 1-14 0m7 7v3",
+  user: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 8 0 0 1 16 0",
 };
 
 const NAV: { group: string; href: string; label: string; icon: string; exact?: boolean }[] = [
+  { group: "You", href: "/profile", label: "My profile", icon: "user" },
   { group: "AI Coach", href: "/coach", label: "Chat", icon: "chat", exact: true },
   { group: "AI Coach", href: "/coach/roadmaps", label: "Roadmaps", icon: "map" },
   { group: "AI Coach", href: "/coach/qna", label: "Interview Q&A", icon: "qna" },
   { group: "AI Coach", href: "/coach/resume", label: "Resume", icon: "resume" },
-  { group: "AI Interview", href: "/interview", label: "Interviews", icon: "interview", exact: true },
-  { group: "AI Interview", href: "/interview/review", label: "Proctoring reviews", icon: "resume" },
-  { group: "AI Interview", href: "/poc/sarvam-interview", label: "Sarvam agent (POC)", icon: "interview" },
 ];
 
 function Icon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
@@ -47,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       return !c;
     });
   const active = (n: (typeof NAV)[number]) =>
-    n.exact ? path === n.href || (n.href === "/interview" && path.startsWith("/interview/sessions")) : path.startsWith(n.href);
+    n.exact ? path === n.href : path.startsWith(n.href);
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -70,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </svg>
           </button>
         </div>
-        {["AI Coach", "AI Interview"].map((group) => (
+        {["You", "AI Coach"].map((group) => (
           <nav key={group} className="mb-5" aria-label={group}>
             {collapsed ? <hr className="mx-2 mb-2 border-slate-200" />
               : <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{group}</p>}

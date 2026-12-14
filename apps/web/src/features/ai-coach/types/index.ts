@@ -1,5 +1,8 @@
 // The Coach API's shapes. Replies are validated with zod at the boundary; card payloads are typed per card type.
 import { z } from "zod";
+import type { PlanAction, PlanTask } from "./plan";
+
+export type * from "./plan";
 
 export const CardSchema = z.object({ type: z.string(), data: z.record(z.string(), z.unknown()) });
 export type Card = z.infer<typeof CardSchema>;
@@ -30,18 +33,27 @@ export type RoadmapStep = {
   milestone: string;
   resources: { id: string; title: string; url: string; provider: string; cost: string }[];
   status: "todo" | "in_progress" | "done" | "skipped";
+  label?: string; // "Wk 1–3"
+  tasks?: PlanTask[];
 };
 export type Roadmap = {
   id: string;
   goal: string;
+  goal_type?: string;
   current_level: string;
   hours_per_week: number;
+  hours_band?: string | null;
+  readiness?: string | null;
   target_date: string | null;
+  started_on?: string | null;
   total_hours: number;
   weeks: number;
+  unit?: "day" | "week"; // a plan due within three weeks is laid out day by day
+  days?: number | null;
   feasible: boolean;
   note: string;
-  progress: { done: number; total: number };
+  progress: { done: number; total: number; tasks_done?: number; tasks_total?: number };
+  actions?: PlanAction[]; // Start week 1, Make it lighter, Add it to my calendar, ...
   steps: RoadmapStep[];
 };
 
@@ -62,9 +74,8 @@ export type ResumeDraft = { id: string; kind: string; target_role: string; markd
 export type LaunchCard = {
   launch_id: string;
   status: string;
-  config: Record<string, unknown> & { role: string; assessment_mode: string; interaction_channel: string; purpose: string; question_limit: number };
-  credits: number;
-  required_consents: { kind: string; text: string }[];
-  session_id: string | null;
-  url: string | null;
+  // the request sent to the AI Interview service (backend: ai_coach/integrations/interview_client.InterviewRequest)
+  config: Record<string, unknown> & { role: string; level: string; company?: string; questions: number; max_minutes: number };
+  interview_id: string | null;
+  url: string | null; // the service's join link
 };

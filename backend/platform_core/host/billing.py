@@ -30,7 +30,7 @@ from platform_core import on_knxt
 from platform_core.errors import EntitlementExceeded
 from platform_core.security.actor import ActorRef, user_id
 
-FEATURES = ("coach", "roadmap", "qna", "resume_check", "resume_build", "interview")
+FEATURES = ("coach", "roadmap", "qna", "resume_check", "resume_build")
 
 
 def _check(feature: str) -> None:

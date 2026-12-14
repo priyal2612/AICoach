@@ -26,11 +26,14 @@ class ActorRef(BaseModel):
     masked: bool = False
     ip: str | None = None
     reason: str | None = None
+    # the AI Interview service's tenant (the host platform) the user belongs to; None: this deployment's own users
+    tenant_id: UUID | None = None
 
     # ---- constructors
     @classmethod
-    def user(cls, user_id: UUID, *, org_id: UUID | None = None, ip: str | None = None) -> ActorRef:
-        return cls(kind=ActorKind.USER, id=user_id, org_id=org_id, ip=ip)
+    def user(cls, user_id: UUID, *, org_id: UUID | None = None, ip: str | None = None,
+             tenant_id: UUID | None = None) -> ActorRef:
+        return cls(kind=ActorKind.USER, id=user_id, org_id=org_id, ip=ip, tenant_id=tenant_id)
 
     @classmethod
     def guest(cls, guest_id: UUID, *, ip: str | None = None) -> ActorRef:

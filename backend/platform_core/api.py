@@ -32,7 +32,10 @@ def dump(model: BaseModel | list[BaseModel]) -> Any:
 class ActorView(APIView):
     @property
     def actor(self) -> ActorRef:
-        return actor_from_request(self.request)
+        """The signed-in user; or, for a service's own sign-ins (an API key acting for someone, a candidate token),
+        the ActorRef that sign-in put on request.auth."""
+        acting = getattr(self.request.auth, "actor", None)
+        return acting if acting is not None else actor_from_request(self.request)
 
 
 class NdjsonRenderer(BaseRenderer):

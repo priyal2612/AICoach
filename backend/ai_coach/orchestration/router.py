@@ -16,7 +16,7 @@ Mode = Literal["single", "sequential", "parallel", "clarify"]
 
 class PlanStep(BaseModel):
     capability: Literal["guidance", "roadmap", "interview_qna", "resume_checker", "resume_builder",
-                        "interview_launch"]
+                        "interview_launch", "skill_gaps", "artifact", "outreach", "drill", "plan_update"]
     instruction: str = Field(default="", max_length=400)
     args_json: str = Field(default="{}", description="the capability's arguments as one JSON object")
 

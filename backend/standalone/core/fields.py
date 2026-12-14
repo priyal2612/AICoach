@@ -11,7 +11,7 @@ from standalone.core.ids import uuid7
 
 
 class UUIDv7Field(models.UUIDField):
-    """UUID stored as BINARY(16) on MySQL (BLOB on SQLite) - half the index size of CHAR(32).
+    """UUID stored as BINARY(16) on MySQL (BYTEA on PostgreSQL, BLOB on SQLite) - half the index size of CHAR(32).
 
     Primary keys default to a fresh UUIDv7. Foreign keys to these columns get the same column type.
     """
@@ -29,7 +29,7 @@ class UUIDv7Field(models.UUIDField):
         return "BinaryField"
 
     def db_type(self, connection: Any) -> str:
-        return "binary(16)" if connection.vendor == "mysql" else "blob"
+        return {"mysql": "binary(16)", "postgresql": "bytea"}.get(connection.vendor, "blob")
 
     def rel_db_type(self, connection: Any) -> str:
         return self.db_type(connection)

@@ -18,12 +18,16 @@ from platform_core import on_knxt
 
 if TYPE_CHECKING or not on_knxt():
     from standalone.ai.errors import AIError, AIOutputInvalid, AIRefused, AIUnavailable
+    from standalone.ai.providers.base import ProviderError  # a provider connection failed mid-stream (realtime)
     from standalone.ai.public import (
         generate,
+        realtime_endpointing,
+        record_realtime_usage,
         record_tool_run,
         register_prompt,
         speech_to_text,
         speech_to_text_native,
+        speech_to_text_realtime,
         stream_chat,
         text_to_speech,
         text_to_speech_stream,
@@ -40,6 +44,9 @@ else:
 
     WAV_HEADER = 44
 
+    class ProviderError(Exception):
+        pass
+
     def usage_ref(ref: str) -> AbstractContextManager[None]:
         return nullcontext()  # knxt's UsageRecord has no ref yet
 
@@ -55,11 +62,21 @@ else:
     def tool_history(user_id: Any, module: str = "", limit: int = 50) -> dict[str, Any]:
         return {"runs": [], "by_module": {}}
 
+    async def speech_to_text_realtime(actor: ActorRef, language: str, prompt: str = "",
+                                      keyterms: Any = ()) -> Any:
+        raise AIUnavailable()  # not in knxt.ai yet: the page uploads each spoken stretch instead
+
+    def realtime_endpointing() -> str:
+        return "manual"
+
+    def record_realtime_usage(actor: ActorRef, audio_ms: int) -> None:
+        return None
+
     def speech_to_text_native(actor: ActorRef, audio: bytes, language: str) -> Transcript:
         return speech_to_text(actor, audio, language)
 
     def text_to_speech_stream(actor: ActorRef, text: str, language: str, voice: str | None = None,
-                              sample_rate: int = 24000) -> Iterator[bytes]:
+                              sample_rate: int = 16000) -> Iterator[bytes]:
         wav = text_to_speech(actor, text, language, voice, sample_rate)
         if len(wav) > WAV_HEADER:
             yield wav[WAV_HEADER:]
@@ -69,11 +86,15 @@ __all__ = [
     "AIOutputInvalid",
     "AIRefused",
     "AIUnavailable",
+    "ProviderError",
     "generate",
+    "realtime_endpointing",
+    "record_realtime_usage",
     "record_tool_run",
     "register_prompt",
     "speech_to_text",
     "speech_to_text_native",
+    "speech_to_text_realtime",
     "stream_chat",
     "text_to_speech",
     "text_to_speech_stream",

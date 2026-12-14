@@ -52,6 +52,8 @@ the browser sends spoken answers to the API and plays the questions it voices (n
 3. [AI Interview: lifecycle, modes, checkpoints, concurrency, failures](docs/architecture/03-interview.md)
 4. [Voice and video: browser to API, Sarvam, barge-in, recordings](docs/architecture/04-voice-video.md)
 5. [Security, proctoring, data, observability, evaluation, rollout, moving into knxt](docs/architecture/05-operations.md)
+6. [AI Interview as a stand-alone service (design, not built yet)](docs/architecture/06-interview-service.md) and its
+   [API contract](docs/interview-service/openapi.yaml)
 6. [API and event contracts with examples](docs/api/contracts.md)
 7. [End-to-end examples per mode and the Coach hand-off](docs/agent_design/end-to-end-examples.md)
 8. [Operations runbook](docs/runbooks/operations.md)

@@ -1,16 +1,28 @@
-"""The candidate's profile and resume: knxt.profiles.public (own_profile_id, profile_documents) inside KonnectNXT,
-the stand-in Profile model standalone."""
+"""The candidate's profile and resume: their own KonnectNXT profile inside KonnectNXT, the stand-in Profile model
+standalone.
+
+KonnectNXT: the Coach reads the signed-in candidate's own profile through `knxt.profiles.public.own_profile_document`
+(the owner's whole profile, private areas included - proposed in docs/ccr/own-profile-document.md). Until knxt has
+it, the Coach runs without profile facts rather than borrow a system actor: `profile_documents` is for the search
+index (system actors only, recruiter-visible areas only).
+"""
 
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from typing import Any
 
 from platform_core import on_knxt
-from platform_core.host.types import CareerSnapshot, SkillRef
+from platform_core.host import resume_parse
+from platform_core.host.types import CareerSnapshot, ProfileItem, SkillRef
 from platform_core.security.actor import ActorRef
 
+log = logging.getLogger("platform.host")
+
 KNXT_LEVELS = {"Working knowledge": "beginner", "Proficient": "intermediate", "Advanced": "advanced"}
+LIMITS = {"experience": 8, "projects": 6, "certifications": 8}
+SUMMARY_CHARS = 300
 
 
 def get_snapshot(actor: ActorRef) -> CareerSnapshot:
@@ -20,11 +32,25 @@ def get_snapshot(actor: ActorRef) -> CareerSnapshot:
     p = _standalone_profile(actor)
     if p is None:
         return CareerSnapshot()
+    parsed = resume_parse.parse(p.resume_text) if p.resume_text else {}
+    # what they entered (or checked after an upload) wins; the resume fills what they left empty
+    entered = {"experience": p.experience, "projects": p.projects}
     return CareerSnapshot(
-        headline=p.headline, current_role=p.current_role, target_role=p.target_role,
-        years_experience=p.years_experience, education=p.education, location=p.location,
+        career_stage=p.career_stage, headline=p.headline, current_role=p.current_role,
+        current_company=p.current_company, target_role=p.target_role,
+        years_experience=0 if p.career_stage == "fresher" else p.years_experience,
+        education=p.education, graduation_year=p.graduation_year, location=p.location,
         skills=[SkillRef(name=s.get("name", ""), level=s.get("level") or "", evidence=s.get("evidence") or "")
-                for s in p.skills if s.get("name")])
+                for s in p.skills if s.get("name")],
+        about=parsed.get("about", ""),
+        **{k: [_entry(i) for i in (entered.get(k) or parsed.get(k, []))[: LIMITS[k]]] for k in LIMITS},
+        has_resume=bool(p.resume_text.strip()))
+
+
+def _entry(raw: dict[str, Any]) -> ProfileItem:
+    return ProfileItem(title=_text(raw.get("title"), 120), org=_text(raw.get("org"), 120),
+                       start=_text(raw.get("start"), 20), end=_text(raw.get("end"), 20),
+                       current=bool(raw.get("current")), summary=_text(raw.get("summary")))
 
 
 def get_resume_text(actor: ActorRef) -> str:
@@ -45,17 +71,33 @@ def _standalone_profile(actor: ActorRef) -> Any:
 
 # ---- KonnectNXT
 def _knxt_document(actor: ActorRef) -> Any:
+    """The candidate's own ProfileDocument, or None (no profile yet, or a knxt without own_profile_document)."""
     from knxt.profiles import public as profiles
 
-    profile_id = profiles.own_profile_id(actor)
-    if profile_id is None:
+    read = getattr(profiles, "own_profile_document", None)
+    if read is None:
+        log.warning("knxt.profiles.public.own_profile_document is missing: the Coach runs without profile facts")
         return None
-    return profiles.profile_documents(actor, [profile_id]).get(profile_id)
+    return read(actor)
 
 
 def _year(value: Any) -> int | None:
     text = str(value or "")[:4]
     return int(text) if text.isdigit() else None
+
+
+def _text(value: Any, limit: int = SUMMARY_CHARS) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _items(doc: Any, key: str, org: str = "org", start: str = "start", end: str = "end") -> list[ProfileItem]:
+    out = []
+    for item in list(doc.sections.get(key, []))[: LIMITS[key]]:
+        out.append(ProfileItem(
+            title=_text(getattr(item, "title", ""), 120), org=_text(getattr(item, org, ""), 120),
+            start=_text(getattr(item, start, ""), 20), end=_text(getattr(item, end, ""), 20),
+            current=bool(getattr(item, "current", False)), summary=_text(getattr(item, "description", ""))))
+    return out
 
 
 def _from_document(doc: Any) -> CareerSnapshot:
@@ -67,11 +109,17 @@ def _from_document(doc: Any) -> CareerSnapshot:
     years = sum(max(0, (_year(e.end) or this_year) - (_year(e.start) or this_year)) for e in experience)
     first_school = education[0] if education else None
     return CareerSnapshot(
+        career_stage="experienced" if experience else ("fresher" if education else ""),
         headline=doc.intro.headline or "", location=doc.intro.location or "",
-        current_role=current.title if current else "", years_experience=float(years),
+        current_role=current.title if current else "", current_company=doc.intro.company or "",
+        years_experience=float(years),
         education=f"{first_school.title}, {first_school.org}" if first_school else "",
         skills=[SkillRef(name=s.title, level=KNXT_LEVELS.get(s.level or "", ""), evidence="profile skill")
-                for s in skills])
+                for s in skills],
+        about=_text(doc.about, 600),
+        experience=_items(doc, "experience"), projects=_items(doc, "projects"),
+        certifications=_items(doc, "certifications", start="issued", end="expires"),
+        has_resume=bool(experience or doc.about))
 
 
 def _document_text(doc: Any) -> str:

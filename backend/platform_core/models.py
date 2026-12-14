@@ -66,7 +66,7 @@ class OutboxEvent(BaseModel):
 
 class IdempotencyRecord(BaseModel):
     user_id = models.UUIDField()
-    scope = models.CharField(max_length=80)  # "ai_interview.create"
+    scope = models.CharField(max_length=80)  # "ai_coach.message"
     key = models.CharField(max_length=120)
     request_hash = models.CharField(max_length=64)
     status_code = models.IntegerField(null=True, blank=True)  # null while the first request is still running
@@ -80,5 +80,5 @@ class AccessAudit(BaseModel):
     actor_id = models.UUIDField(null=True, blank=True)
     actor_kind = models.CharField(max_length=12)
     action = models.CharField(max_length=40)  # "view_recording", "review_flags", "download_report", "delete"
-    resource = models.CharField(max_length=120)  # "ai_interview.recording:<id>"
+    resource = models.CharField(max_length=120)  # "ai_coach.resume_draft:<id>"
     reason = models.CharField(max_length=200, blank=True)

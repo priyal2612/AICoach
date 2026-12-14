@@ -8,7 +8,9 @@ from uuid import UUID
 from django.http import HttpResponse
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from ai_coach import handlers
 from ai_coach.api.schemas import DecisionIn, MessageIn, StepIn
 from ai_coach.application import conversation_service
 from ai_coach.capabilities.interview_qna import service as qna
@@ -20,6 +22,7 @@ from ai_coach.capabilities.resume_checker import service as checker
 from ai_coach.capabilities.resume_checker.schemas import CheckArgs
 from ai_coach.capabilities.roadmap import service as roadmaps
 from ai_coach.capabilities.roadmap.schemas import RoadmapArgs
+from ai_coach.integrations.interview_client import verify_webhook, webhook_secret
 from ai_coach.models import Conversation, InterviewSummary, ResumeCheck, ResumeDraft, Roadmap, RoadmapStep
 from platform_core.api import ActorView, dump, parse
 from platform_core.host.context import get_snapshot
@@ -161,3 +164,20 @@ class InterviewSummariesView(ActorView):
         return Response([{"session_id": str(s.session_id), "role": s.role, "mode": s.assessment_mode,
                           "overall": s.overall, "strengths": s.strengths, "improvements": s.improvements,
                           "practice_topics": s.practice_topics, "created_at": s.created_at} for s in rows])
+
+
+class InterviewWebhookView(APIView):
+    """POST from the AI Interview service (interview.started / ended / completed / failed). No user sign-in: the
+    X-AI-Interview-Signature header (HMAC of the raw body with AI_COACH_INTERVIEW_WEBHOOK_SECRET) is the proof."""
+
+    authentication_classes: list = []
+    permission_classes: list = []
+
+    def post(self, request: Request) -> Response:
+        raw = request.body
+        try:
+            event = verify_webhook(raw, request.headers.get("X-AI-Interview-Signature", ""), webhook_secret())
+        except ValueError:
+            return Response({"code": "bad_signature"}, status=401)
+        handlers.on_interview_event(event)
+        return Response(status=204)

@@ -101,7 +101,7 @@ def config(fmt: str, level: str, file: str) -> dict[str, Any]:
         "formatters": {"text": {"()": TextFormatter}, "json": {"()": JsonFormatter}},
         "handlers": handlers,
         "loggers": {**{name: {"handlers": names, "level": level, "propagate": False}
-                       for name in ("ai_coach", "ai_interview", "platform_core", "platform", "workers")},
+                       for name in ("ai_coach", "platform_core", "platform", "workers")},
                     "standalone": {"handlers": names, "level": level, "propagate": False},
                     "django.request": {"handlers": names, "level": "WARNING", "propagate": False}},
     }
